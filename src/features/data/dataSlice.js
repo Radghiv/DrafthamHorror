@@ -6,7 +6,8 @@ import { setDeckList, changeDeckName, setSourceDeck, changeLevel0, updateDeckReq
 import DraftPhases from '../../data/DraftPhases'
 import { registerPackNames, displayPackName } from '../../data/PackData'
 import { buildCollectionGroups } from '../../data/PackCatalog'
-import { registerPacks } from '../collection/collectionSlice'
+import { registerPacks, registerRewards } from '../collection/collectionSlice'
+import { isRewardCard, COLLECTOR, COLLECTOR_DECK_SIZE } from '../../data/Rewards'
 import { restoreDraftState } from '../draftState'
 import { readCache, writeCache, pruneCache, deleteCacheEntry } from '../../cache'
 import { saveJSON } from '../../storage'
@@ -37,6 +38,15 @@ const dataSlice = createSlice({
     reducers: {
         updateCardData(state, action) {
             state.cardData = action.payload
+        },
+        // the campaign rewards join the player cards (they aren't in ArkhamDB's list of them), marked as rewards. A reward with no level printed
+        // (Collector) is level 0: the draft weighs the cards by their level and needs a number.
+        addRewardCards(state, action) {
+            if (!state.cardData) return
+
+            const codes = new Set(action.payload.map(card => card.code))
+
+            state.cardData = [...state.cardData.filter(card => !codes.has(card.code)), ...action.payload.map(card => ({ ...card, xp: card.xp == null ? 0 : card.xp, reward: true }))]
         },
         updatePacks(state, action) {
             state.packs = action.payload
@@ -106,14 +116,30 @@ const dataSlice = createSlice({
 // The data from ArkhamDB is kept in the cache for good: a saved copy is always used, and the user can fetch it all again (the Collection
 // step has a button). When new content comes out, raise this number: the copies saved by an older version are no longer looked at (and are
 // deleted), so everybody gets the new data the next time the page loads.
-export const CACHE_VERSION = 3
+export const CACHE_VERSION = 4
 
 const cacheKey = name => name + ':v' + CACHE_VERSION
 const isCurrentKey = key => String(key).endsWith(':v' + CACHE_VERSION)
 
-// JSON from ArkhamDB, through the cache: the saved copy if there is one, otherwise it is fetched (and changed by transform, if given) and
-// saved.
-async function fetchCached(dispatch, name, url, transform) {
+const PACKS_URL = 'https://arkhamdb.com/api/public/packs/'
+
+async function fetchJSON(url) {
+    const response = await fetch(url)
+
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+
+    return response.json()
+}
+
+// The data of a saved copy, fetched: source is its address, or a function that fetches it; transform (if given) changes it before it is saved
+async function download(source, transform) {
+    const data = typeof source === 'function' ? await source() : await fetchJSON(source)
+
+    return transform ? transform(data) : data
+}
+
+// JSON from ArkhamDB, through the cache: the saved copy if there is one, otherwise it is fetched (see download) and saved.
+async function fetchCached(dispatch, name, source, transform) {
     const cached = await readCache(cacheKey(name))
 
     if (cached) {
@@ -122,11 +148,7 @@ async function fetchCached(dispatch, name, url, transform) {
         return cached.data
     }
 
-    const response = await fetch(url)
-
-    if (!response.ok) throw new Error('HTTP ' + response.status)
-
-    const data = transform ? transform(await response.json()) : await response.json()
+    const data = await download(source, transform)
 
     writeCache(cacheKey(name), data)
     pruneCache(isCurrentKey)
@@ -140,6 +162,7 @@ export async function fetchCards(dispatch, getState) {
     .then(res => {
         dispatch(updateCardData(res))
         dispatch(syncCollectionPacks)
+        dispatch(fetchRewards)
         dispatch(changeSetting( 'PrimaryClass', 'seeker' ))
 
         dispatch(calculateFilteredCount)
@@ -151,14 +174,65 @@ export async function fetchCards(dispatch, getState) {
 
 // The packs of ArkhamDB: their names and the cycles they belong to. Without them the built-in pack list is used.
 export async function fetchPacks(dispatch, getState) {
-    fetchCached(dispatch, 'packs', "https://arkhamdb.com/api/public/packs/")
+    fetchCached(dispatch, 'packs', PACKS_URL)
     .then(res => {
         registerPackNames(res)
         dispatch(updatePacks(res))
         dispatch(syncCollectionPacks)
+        dispatch(fetchRewards)
     })
     .catch((err) => {
         // not essential: the built-in list keeps working
+    })
+}
+
+// ---- The campaign rewards (data/Rewards.js). ArkhamDB lists them with the encounter cards, which its list of player cards leaves out; the cards of
+// one pack with its encounter cards are a small download, so they are fetched pack by pack, only for the packs of Chapter 2 (the chapter the keyword
+// came with) that have cards already, and only the rewards are kept.
+const rewardPacks = packs => packs.filter(pack => (pack.chapter || 1) >= 2 && pack.known > 0).map(pack => pack.code)
+
+async function downloadRewardCards(packs) {
+    const lists = await Promise.all(rewardPacks(packs).map(code => fetchJSON('https://arkhamdb.com/api/public/cards/' + code + '?encounter=1')))
+
+    // the hidden side of a two-sided reward is not a card of its own
+    return lists.flat()
+        .filter(card => isRewardCard(card) && !card.hidden)
+        .map(card => {
+            const { linked_card, ...rest } = card
+
+            return rest
+        })
+}
+
+// The rewards in a language, one card at a time (there are a few), for the names and texts (namesOnly keeps them)
+async function downloadRewardNames(language, codes) {
+    if (codes.length === 0) throw new Error('No rewards')
+
+    return Promise.all(codes.map(code => fetchJSON(translationUrl(language, 'card') + code)))
+}
+
+// Once both the cards and the packs are known (the packs say which are of Chapter 2), the rewards are added to the cards and to the
+// collection (not earned). Not essential: without them the collection has no rewards.
+let rewardsRequested = false
+
+export function fetchRewards(dispatch, getState) {
+    const { cardData, packs } = getState().data
+
+    if (!cardData || !packs || rewardsRequested) return
+
+    rewardsRequested = true
+
+    fetchCached(dispatch, 'rewards', () => downloadRewardCards(packs))
+    .then(cards => {
+        dispatch(addRewardCards(cards))
+        dispatch(registerRewards(cards.map(card => card.code)))
+        dispatch(syncCollectionPacks)
+
+        // their names in the language chosen
+        if (getState().settings.language !== 'en') dispatch(fetchTranslations)
+    })
+    .catch(() => {
+        rewardsRequested = false
     })
 }
 
@@ -210,12 +284,18 @@ export async function fetchTranslations(dispatch, getState) {
     const cards = fetchCached(dispatch, 'names-' + language, translationUrl(language), namesOnly).catch(() => null)
     const packs = fetchCached(dispatch, 'pack-names-' + language, translationUrl(language, 'packs'), list => packNamesOnly(list, language)).catch(() => null)
 
-    Promise.all([cards, packs]).then(([cardNames, packNames]) => {
-        // not essential when neither can be had: the names stay English
-        if (!cardNames && !packNames) return
+    // the campaign rewards aren't in the list of cards: once they are known (fetchRewards asks again then), their names are fetched apart
+    const rewardCodes = (getState().data.cardData || []).filter(card => card.reward).map(card => card.code)
+    const rewards = rewardCodes.length > 0 ?
+        fetchCached(dispatch, 'reward-names-' + language, () => downloadRewardNames(language, rewardCodes), namesOnly).catch(() => null) :
+        Promise.resolve(null)
+
+    Promise.all([cards, packs, rewards]).then(([cardNames, packNames, rewardNames]) => {
+        // not essential when nothing can be had: the names stay English
+        if (!cardNames && !packNames && !rewardNames) return
 
         // the choice may have changed while this was being fetched
-        if (getState().settings.language === language) dispatch(updateTranslations({ language: language, cards: cardNames || {}, packs: packNames || {} }))
+        if (getState().settings.language === language) dispatch(updateTranslations({ language: language, cards: { ...(cardNames || {}), ...(rewardNames || {}) }, packs: packNames || {} }))
     })
 }
 
@@ -225,11 +305,25 @@ export async function fetchTranslations(dispatch, getState) {
 // One row of the panel: a title, and the copies behind it (a language has two: the names of the cards and the names of the packs). The first
 // copy is the one whose number of entries is shown.
 export function savedCopyRows() {
+    // url is the address of the copy, or a function that fetches it
     const entries = (name, url, transform) => ({ name: name, url: url, transform: transform, count: data => Array.isArray(data) ? data.length : Object.keys(data).length })
+
+    // the rewards need the pack list (the saved one, or ArkhamDB's), and their names the rewards
+    const rewardCards = async () => {
+        const packs = await readCache(cacheKey('packs'))
+
+        return downloadRewardCards(packs ? packs.data : await fetchJSON(PACKS_URL))
+    }
+    const rewardNames = language => async () => {
+        const rewards = await readCache(cacheKey('rewards'))
+
+        return downloadRewardNames(language, rewards ? rewards.data.map(card => card.code) : [])
+    }
 
     return [
         { id: 'cards', title: msg('Cards'), copies: [entries('cards', 'https://arkhamdb.com/api/public/cards/')] },
-        { id: 'packs', title: msg('Packs'), copies: [entries('packs', 'https://arkhamdb.com/api/public/packs/')] },
+        { id: 'rewards', title: msg('Campaign rewards'), copies: [entries('rewards', rewardCards)] },
+        { id: 'packs', title: msg('Packs'), copies: [entries('packs', PACKS_URL)] },
         { id: 'taboos', title: msg('Taboo lists'), copies: [entries('taboos', 'https://arkhamdb.com/api/public/taboos/')] },
         ...LANGUAGES.filter(language => language.code !== 'en').map(language => ({
             id: 'language-' + language.code,
@@ -237,7 +331,8 @@ export function savedCopyRows() {
             language: true,
             copies: [
                 entries('names-' + language.code, translationUrl(language.code), namesOnly),
-                entries('pack-names-' + language.code, translationUrl(language.code, 'packs'), list => packNamesOnly(list, language.code))
+                entries('pack-names-' + language.code, translationUrl(language.code, 'packs'), list => packNamesOnly(list, language.code)),
+                entries('reward-names-' + language.code, rewardNames(language.code), namesOnly)
             ]
         }))
     ]
@@ -257,13 +352,7 @@ export async function saveCopy(copy) {
     if (await readCache(cacheKey(copy.name))) return true
 
     try {
-        const response = await fetch(copy.url)
-
-        if (!response.ok) return false
-
-        const data = await response.json()
-
-        await writeCache(cacheKey(copy.name), copy.transform ? copy.transform(data) : data)
+        await writeCache(cacheKey(copy.name), await download(copy.url, copy.transform))
 
         return true
     }
@@ -315,8 +404,8 @@ export async function fetchTaboo(dispatch, getState) {
     })
 }
 
-// The cards of a deck fetched from ArkhamDB. This ignores story assets, as they're not in the ArkhamDB player card list, and the
-// random basic weakness.
+// The cards of a deck fetched from ArkhamDB. This ignores story assets, as they're not in the ArkhamDB player card list (the campaign rewards
+// are added to it once they are fetched), and the random basic weakness.
 function deckCardsFromDeck(cardData, res) {
     return Object.keys(res.slots)
         .filter(code => code !== '01000')
@@ -340,6 +429,11 @@ function applyDeck(dispatch, getState, res, loadCards) {
 
     if (!investigator) throw new Error('Unknown deck or investigator')
 
+    // the deck's taboo list first: it can change how the investigator's deck is built (Mandy Thompson's deck size)
+    const tabooID = res.taboo_id === null || res.taboo_id === undefined ? 0 : res.taboo_id
+
+    dispatch(changeSetting('SelectedTaboo', tabooID))
+
     dispatch(changeInvestigatorDeck(investigator, parallel))
     dispatch(calculateFilteredCount)
 
@@ -349,9 +443,14 @@ function applyDeck(dispatch, getState, res, loadCards) {
 //  alternate_front
 //  alternate_back
 
-    let deckSize = investigator.deck_requirements.size
+    // the investigator as the taboo list has it
+    const investigatorData = getState().settings.investigatorData
+    const hasDeckSizeChoice = investigatorData.deck_options.some(option => option.name === 'Deck Size')
 
-    if (typeof meta.deck_size_selected !== 'undefined') {
+    let deckSize = investigatorData.deck_requirements.size
+
+    // (a deck made before the taboo list fixed the size can still say which one it had chosen)
+    if (typeof meta.deck_size_selected !== 'undefined' && hasDeckSizeChoice) {
         deckSize = meta.deck_size_selected
         dispatch(changeSetting('SelectedDeckSize', meta.deck_size_selected))
     }
@@ -367,11 +466,8 @@ function applyDeck(dispatch, getState, res, loadCards) {
         }
     }
 
-    const tabooID = res.taboo_id === null ? 0 : res.taboo_id
-
     // only the investigator and how it was built are wanted (the deck is not being upgraded)
     if (!loadCards) {
-        dispatch(changeSetting('SelectedTaboo', tabooID))
         dispatch(changeDeckFetchError(false))
         dispatch(calculateFilteredCount)
 
@@ -387,10 +483,11 @@ function applyDeck(dispatch, getState, res, loadCards) {
     const knowledgeCount = countByName('Ancestral Knowledge')
     const underworldCount = countByName('Underworld Support')
     const forcedCount = countByName('Forced Learning')
+    const collectorCount = countByName(COLLECTOR)
 
     dispatch(changeLevel0('Exile', 0, false))
     dispatch(changeLevel0('Adaptable', adaptableCount, false))
-    deckSize += (versatileCount * 5) + (knowledgeCount * 5) - (underworldCount * 5) + (forcedCount * 15)
+    deckSize += (versatileCount * 5) + (knowledgeCount * 5) - (underworldCount * 5) + (forcedCount * 15) + (collectorCount * COLLECTOR_DECK_SIZE)
 
     const burnableCards = newDeckList.filter(card => {
         return !(card.permanent || card.subtype_code || card.signature || card.exile || (card.name === 'Burn After Reading' && card.count === 1))
@@ -407,7 +504,6 @@ function applyDeck(dispatch, getState, res, loadCards) {
     dispatch(changeDeckName(res.name))
     dispatch(setSourceDeck(res))
     dispatch(changeDeckFetchError(false))
-    dispatch(changeSetting('SelectedTaboo', tabooID))
 
     updateDeckRequirements(dispatch, getState, DraftPhases.UpgradeLevel0AddPhase)
     dispatch(calculateFilteredCount)
@@ -509,7 +605,7 @@ export function mergeTabooData(cData, tData, selectedTaboo) {
     return tCardData
 }
 
-export const { updateCardData, updatePacks, updateTranslations, updateTabooData, mergeTaboo, changeFetchError, noteDataDate, changeDeckLoading, changeDeckFetchError, 
+export const { updateCardData, addRewardCards, updatePacks, updateTranslations, updateTabooData, mergeTaboo, changeFetchError, noteDataDate, changeDeckLoading, changeDeckFetchError, 
     changeDeckLoaded, setDeckValidation } = dataSlice.actions
 
 export default dataSlice.reducer

@@ -1,24 +1,16 @@
 import React, { useMemo } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
 
-import { changeSetting, calculateFilteredCount, setInvestigatorMode, clearInvestigator } from '../features/settings/settingsSlice'
+import { calculateFilteredCount, setInvestigatorMode, clearInvestigator } from '../features/settings/settingsSlice'
 import { selectInvestigatorEntry } from '../features/settings/investigatorActions'
 import { unloadDeck } from '../features/data/dataSlice'
 import { OfficialColorForClass, darkenColor, readableTextColor } from '../data/ClassColors'
 import DeckImport from './wizard/DeckImport'
 import InvestigatorDraftSettings from './wizard/InvestigatorDraftSettings'
+import InvestigatorChoiceFields from './InvestigatorChoiceFields'
 import { findInvestigatorCard } from '../data/InvestigatorList'
 import useInvestigatorEntries from './useInvestigatorEntries'
 import { useT, msg } from '../i18n'
-
-const CLASS_NAMES = {
-    guardian: msg('Guardian'),
-    seeker: msg('Seeker'),
-    rogue: msg('Rogue'),
-    mystic: msg('Mystic'),
-    survivor: msg('Survivor'),
-    neutral: msg('Neutral')
-}
 
 function InvestigatorPanel(props) {
     const t = useT()
@@ -46,9 +38,6 @@ function InvestigatorPanel(props) {
 
     const dispatch = useDispatch()
 
-    // the name of a class, from its code
-    const className = code => CLASS_NAMES[code] ? t(CLASS_NAMES[code]) : code[0].toUpperCase() + code.slice(1)
-
     const agathaClass = settings.primaryClass[0].toUpperCase() + settings.primaryClass.slice(1)
     // same-name versions of an investigator are listed as "Name (Pack)"
     const packVariant = settings.investigatorData ? settings.investigator + ' (' + settings.investigatorData.pack_name + ')' : null
@@ -57,11 +46,6 @@ function InvestigatorPanel(props) {
         : settings.investigator === 'Agatha Crane' ? 'Agatha Crane (' + agathaClass + ')'
         : settings.parallel ? settings.investigator + ' (Parallel)'
         : investigatorData.includes(packVariant) ? packVariant : settings.investigator
-
-    function handleChange(event) {
-        dispatch(changeSetting(event.target.name, event.target.value))
-        dispatch(calculateFilteredCount)
-    }
 
     function handleChangeInvestigator(event) {
         dispatch(selectInvestigatorEntry(event.target.value))
@@ -89,73 +73,6 @@ function InvestigatorPanel(props) {
             dispatch(clearInvestigator())
             dispatch(calculateFilteredCount)
         }
-    }
-
-    let secondaryFactionList = null
-    let classChoiceList = []
-    let deckSizeList = null
-    let traitChoiceList = null
-    let classChoice1Value = settings.classChoices['faction_1']
-    let classChoice2Value = settings.classChoices['faction_2']
-    let traitChoiceValue = settings.traitChoice
-    let deckSizeValue = settings.selectedDeckSize ? settings.selectedDeckSize : settings.deckSize
-
-    if (settings.investigatorData) {
-        const deckOptions = settings.investigatorData.deck_options
-
-        for (let i = 0; i < deckOptions.length; i++) {
-            if (deckOptions[i].name === 'Secondary Class')
-            {
-                const list = deckOptions[i].faction_select
-
-                secondaryFactionList = list.map((item, index) => {
-                    return <option value={item} key={index}>
-                        {className(item)}
-                        </option>
-                })
-            }
-            else if (deckOptions[i].name === 'Class Choice')
-            {
-                const list = deckOptions[i].faction_select
-
-                classChoiceList[deckOptions[i].id] = list.map((item, index) => {
-                    return <option value={item} key={index}>
-                        {className(item)}
-                        </option>
-                })
-            }
-            else if (deckOptions[i].name === 'Deck Size')
-            {
-                const list = deckOptions[i].deck_size_select
-
-                deckSizeList = list.map((item, index) => {
-                    return <option value={item} key={index}>
-                        {item}
-                        </option>
-                })
-            }
-            else if (deckOptions[i].name === 'Trait Choice')
-            {
-                const list = deckOptions[i].option_select
-
-                traitChoiceList = list.map((item, index) => {
-                    return <option value={item.name} key={index}>
-                        {item.name}
-                        </option>
-                })
-            }
-        }
-    }
-
-    function renderSelect(id, label, name, value, options, style) {
-        return (
-            <div className="field">
-                <label htmlFor={id}>{label}</label>
-                <select id={id} name={name} value={value} onChange={handleChange} style={style}>
-                    {options}
-                </select>
-            </div>
-        )
     }
 
     // a validated ArkhamDB deck decides the investigator, class, deck size and taboo list
@@ -187,13 +104,7 @@ function InvestigatorPanel(props) {
                     </div>
                 </div>
                 : null}
-            <div className="field-grid">
-                {secondaryFactionList ? renderSelect('secondary-class', t('Secondary class'), 'SecondaryClass', settings.secondaryClass, secondaryFactionList) : null}
-                {classChoiceList['faction_1'] ? renderSelect('class-choice-1', t('Class choice 1'), 'ClassChoice1', classChoice1Value, classChoiceList['faction_1']) : null}
-                {classChoiceList['faction_2'] ? renderSelect('class-choice-2', t('Class choice 2'), 'ClassChoice2', classChoice2Value, classChoiceList['faction_2']) : null}
-                {deckSizeList ? renderSelect('deck-size', t('Deck size'), 'SelectedDeckSize', deckSizeValue, deckSizeList) : null}
-                {traitChoiceList ? renderSelect('trait-choice', t('Trait choice'), 'TraitChoice', traitChoiceValue, traitChoiceList) : null}
-            </div>
+            <InvestigatorChoiceFields />
         </fieldset>
 
     return (

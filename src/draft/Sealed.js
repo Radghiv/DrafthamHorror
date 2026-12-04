@@ -74,9 +74,10 @@ export function sealedEntryId(card) {
     return card.poolId !== undefined ? card.poolId : card.key
 }
 
-// Cards whose pick changes the rules of the deck in ways that can't be taken back one card at a time (they remove other cards, or
-// change what the research cards can do): they stay in the deck unless the pick is undone
-const FIXED_PICKS = ['Underworld Support', 'On Your Own', 'Shrewd Analysis']
+// Cards whose pick changes the rules of the deck in ways that can't be taken back one card at a time (they remove other cards, change
+// what the research cards can do, or open a deck option that a card may already have been taken through): they stay in the deck unless the
+// pick is undone
+const FIXED_PICKS = ['Underworld Support', 'On Your Own', 'Shrewd Analysis', 'Collector']
 
 // Whether a card of the Draft List can be put back in the pool
 export function sealedCardRemovable(card) {

@@ -1,4 +1,5 @@
-import { changeSetting, changeInvestigatorList, calculateFilteredCount, clearInvestigator, beginInvestigatorDraft, endInvestigatorDraft, replaceInvestigatorInPool, setUndoDepth } from './settingsSlice'
+import { changeSetting, changeInvestigatorList, calculateFilteredCount, clearInvestigator, beginInvestigatorDraft, endInvestigatorDraft, replaceInvestigatorInPool, setUndoDepth, setInvestigatorChosen } from './settingsSlice'
+import { hasInvestigatorChoices } from '../../data/InvestigatorChoices'
 import { dropLeftDraft } from '../draftState'
 import { startDraft } from '../draft/draftSlice'
 import { random } from '../../random'
@@ -102,18 +103,38 @@ export function redrawInvestigator(index) {
     }
 }
 
-// The drafted investigator is chosen: the deck draft goes on from there
+// The drafted investigator is chosen. One whose deckbuilding asks for choices first (a secondary class, a deck size...: the same ones the setup
+// offers for an investigator chosen from the list) goes to the screen of those choices, the investigator draft still going on behind it;
+// any other starts the deck draft at once.
 export function pickInvestigator(entry) {
     return function pickInvestigatorThunk(dispatch, getState) {
-        // a deck draft put aside to choose again is gone now, and so is the Undo that was for it
-        dropLeftDraft()
-        dispatch(setUndoDepth(0))
-
         dispatch(selectInvestigatorEntry(entry))
-        dispatch(endInvestigatorDraft())
 
-        const isUpgradeTab = getState().settings.draftTab === 'Upgrade'
+        if (hasInvestigatorChoices(getState().settings.investigatorData)) {
+            dispatch(setInvestigatorChosen(entry))
 
-        dispatch(startDraft(isUpgradeTab ? DraftPhases.UpgradePhase : DraftPhases.BuildPhase1))
+            return
+        }
+
+        dispatch(confirmInvestigator)
     }
+}
+
+// The choices of the drafted investigator are made (or it has none): the deck draft starts
+export function confirmInvestigator(dispatch, getState) {
+    // a deck draft put aside to choose again is gone now, and so is the Undo that was for it
+    dropLeftDraft()
+    dispatch(setUndoDepth(0))
+
+    dispatch(endInvestigatorDraft())
+    dispatch(calculateFilteredCount)
+
+    const isUpgradeTab = getState().settings.draftTab === 'Upgrade'
+
+    dispatch(startDraft(isUpgradeTab ? DraftPhases.UpgradePhase : DraftPhases.BuildPhase1))
+}
+
+// From the choices of the drafted investigator back to the investigators dealt, to pick another
+export function backToInvestigatorPool(dispatch) {
+    dispatch(setInvestigatorChosen(null))
 }

@@ -6,7 +6,7 @@ import { arkhamBuildDeck, downloadArkhamBuildDeck } from '../draft/ExportArkhamB
 import useCardOverlay, { isTouchScreen } from './OverlayImage'
 import CardLinkButton from './CardLinkButton'
 import useCardName from './useCardName'
-import { requiredQuantity, signatureGroups } from '../data/RequiredCards'
+import { requiredQuantity, signatureGroups, baseDeckSize } from '../data/RequiredCards'
 import { CheckIcon, WarningIcon } from './wizard/Icons'
 import { useT, msg } from '../i18n'
 
@@ -54,6 +54,9 @@ function SettingsExport(props) {
     const selectedTaboo = useSelector(state => state.settings.selectedTaboo)
     const seed = useSelector(state => state.settings.seed)
     const deckbuilding = useSelector(state => state.settings.deckbuilding)
+
+    // the copies of Occult Evidence go by the investigator's deck size, not by the cards that made the deck bigger
+    const signatureDeckSize = baseDeckSize(investigatorData, selectedDeckSize)
 
     function handleInput(event) {
         changeDeckTitle(event.target.value)
@@ -132,7 +135,7 @@ function SettingsExport(props) {
                     })[0]
                 
                     const card = cardData[cardID]
-                    let sigQuantity = requiredQuantity(card, deckSize)
+                    let sigQuantity = requiredQuantity(card, signatureDeckSize)
 
                     if (card.name === 'Burden of Destiny') {
                         sigQuantity = 0
@@ -274,7 +277,7 @@ function SettingsExport(props) {
                             return cardData[key].code === code
                         })[0]
 
-                        const sigQuantity = requiredQuantity(cardData[signatureID], deckSize)
+                        const sigQuantity = requiredQuantity(cardData[signatureID], signatureDeckSize)
 
                         const quantityText = (sigQuantity > 1) ? ' x' + sigQuantity : ''
 

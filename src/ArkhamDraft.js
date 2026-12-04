@@ -24,6 +24,8 @@ import SharedSetup from './components/SharedSetup'
 import UpdateNotice from './components/UpdateNotice'
 import { newSeed } from './random'
 import InvestigatorPick from './components/InvestigatorPick'
+import InvestigatorChoices from './components/InvestigatorChoices'
+import { backToInvestigatorPool } from './features/settings/investigatorActions'
 import CardPreview from './components/CardPreview'
 import { DeckLeftColumn, DeckRightColumn, DrawerControls, PhoneDock, DeckSheet } from './components/DeckSidebar'
 import usePhoneLayout from './components/usePhoneLayout'
@@ -54,6 +56,8 @@ function ArkhamDraft() {
     const deckLoaded = useSelector(state => state.data.deckLoaded)
     const buildXPList = useSelector(state => state.draft.buildXPList)
     const investigatorDrafting = useSelector(state => state.settings.investigatorDrafting)
+    // a drafted investigator whose deckbuilding choices are being made, before the deck draft
+    const investigatorChosen = useSelector(state => state.settings.investigatorChosen)
     const investigatorMode = useSelector(state => state.settings.investigatorMode)
     const draftPhase = useSelector(state => state.draft.phase)
     const draftType = useSelector(state => state.settings.draftType)
@@ -168,7 +172,7 @@ function ArkhamDraft() {
     // the compact top bar names the current phase
     const inDraft = drafting || draftComplete || deckLoaded || investigatorDrafting
     let headerText = ''
-    if (investigatorDrafting) headerText = t('Investigator draft')
+    if (investigatorDrafting) headerText = investigatorChosen ? t('Deckbuilding choices') : t('Investigator draft')
     else if (drafting) headerText = phaseLabel(draftPhase, draftType, currentLevel0Name)
     else if (draftComplete) headerText = t('Draft complete')
     else if (deckLoaded) headerText = t('Upgrade draft paused')
@@ -217,6 +221,14 @@ function ArkhamDraft() {
             <div className='mb10'>
                 <p>{t('Loading...')}</p>
             </div>
+    }
+    else if (investigatorDrafting && investigatorChosen) {
+        contents =
+        <div className={'draft-layout' + (phone ? ' has-strip' : '')} key="investigator-choices">
+            <div className="draft-main">
+                <InvestigatorChoices />
+            </div>
+        </div>
     }
     else if (investigatorDrafting) {
         contents =
@@ -288,7 +300,7 @@ function ArkhamDraft() {
     return (
         <div className={'App' + (phone ? ' is-phone' : '')}>
             <a className="skip-link" href="#main-content">{t('Skip to the content')}</a>
-            <AppHeader compact={inDraft} inWizard={inWizard} phaseText={headerText} showCardsPerRow={drafting} onRestart={inDraft ? () => dispatch(restartDraft) : null} onHome={inDraft ? goHome : null} onInvestigator={canChooseInvestigatorAgain ? goBackToInvestigators : null} onUndo={canUndo ? undo : null} hasDock={hasDock} />
+            <AppHeader compact={inDraft} inWizard={inWizard} phaseText={headerText} showCardsPerRow={drafting} onRestart={inDraft ? () => dispatch(restartDraft) : null} onHome={inDraft ? goHome : null} onInvestigator={canChooseInvestigatorAgain ? goBackToInvestigators : null} onPool={investigatorDrafting && investigatorChosen ? () => dispatch(backToInvestigatorPool) : null} onUndo={canUndo ? undo : null} hasDock={hasDock} />
             <main id="main-content" tabIndex={-1}>
                 {contents}
             </main>

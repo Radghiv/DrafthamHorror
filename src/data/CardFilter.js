@@ -1,6 +1,7 @@
 import { countList, countListInclusive, calculateModifiedCost } from '../draft/DrawDraft'
 import ResearchLogs from './ResearchLogs'
 import DraftPhases, { isLevel0Build, isLevel0Upgrade, isUpgrade } from './DraftPhases'
+import { ownsCard, deckOptionsFor, COLLECTOR } from './Rewards'
 
 // if it's 10 other spirit cards, what happens while upgrading?  Should it not use that filter because you could always just remove a different one?
 // I think the convention is that you have to remove cards later in ArkhamDB.  I could ask about this.
@@ -79,9 +80,10 @@ function FilterCards(props) {
 //console.log(draftUseLimited)
 //console.log(phase)
 //console.log(mergedList)
-    const deckOptions = investigatorData ? investigatorData.deck_options : null
-
     if (!cardData || !investigatorData) return []
+
+    // the investigator's options, with the ones the deck adds (Collector)
+    const deckOptions = deckOptionsFor(investigatorData, mergedList)
 
     const useLimited = phase >= 1 && phase <= 3 ? draftUseLimited[phase-1] : true
 
@@ -186,7 +188,8 @@ function FilterCards(props) {
             }
         }
 
-        if (!collection[card.pack_code]) return false
+        // the pack is selected and, for a campaign reward, it was earned
+        if (!ownsCard(card, collection)) return false
 
         // the ban list: these cards never show up, whatever their level
         if (bannedCards && bannedCards.includes(card.name)) return false
@@ -947,6 +950,7 @@ function isAtDeckCreation(card) {
         case 'Short Supply':
         case 'In the Thick of It':
         case 'Ascetic':
+        case COLLECTOR:
             return true
         default:
             break

@@ -33,7 +33,8 @@ function chapterOf(pack, start) {
     return pack.available && pack.available >= start ? 2 : 1
 }
 
-// Codes of the packs that bring something to draft: cards of their own (not reprints) that are player cards or investigators
+// Codes of the packs that bring something to draft: cards of their own (not reprints) that are player cards or investigators (the campaign
+// rewards are player cards too)
 function packsWithPlayerCards(cardData) {
     const codes = new Set()
 
@@ -104,6 +105,11 @@ export function buildCollectionGroups(packs, cardData, packName = pack => displa
 
         const kind = codes.every(code => CORE_CODES.includes(code)) ? 'core' : CYCLE_KINDS[cycle]
 
-        return { title: CYCLE_TITLES[cycle] ? translate(CYCLE_TITLES[cycle]) : packName(cyclePacks[0]), codes: codes, chapter: chapter, kind: kind, art: artCard(cyclePacks, cardData) }
+        // the campaign rewards of its packs, in the order of the packs and of the card numbers
+        const rewards = cardData
+            .filter(card => card.reward && codes.includes(card.pack_code))
+            .sort((a, b) => codes.indexOf(a.pack_code) - codes.indexOf(b.pack_code) || a.position - b.position)
+
+        return { title: CYCLE_TITLES[cycle] ? translate(CYCLE_TITLES[cycle]) : packName(cyclePacks[0]), codes: codes, chapter: chapter, kind: kind, art: artCard(cyclePacks, cardData), rewards: rewards }
     })
 }

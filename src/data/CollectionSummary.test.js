@@ -41,6 +41,18 @@ describe('summarizeCollection', () => {
         expect(withoutCopy[0]).toEqual(rows[0])
     })
 
+    it('counts the campaign rewards of a chapter that are earned, with their pack selected', () => {
+        const withRewards = [
+            { title: 'Core 2026', codes: ['core_2026'], chapter: 2, kind: 'core', rewards: [{ code: 'r1', pack_code: 'core_2026', reward: true }] },
+            { title: 'Children', codes: ['cob'], chapter: 2, rewards: [{ code: 'r2', pack_code: 'cob', reward: true }] }
+        ]
+        const rows = collection => summarizeCollection(withRewards, collection).chapters[0].rows
+
+        expect(rows({ core_2026: 1, cob: 1 }).at(-1)).toEqual({ kind: 'reward', selected: 0, total: 2, partial: 0 })
+        expect(rows({ core_2026: 1, cob: 0, 'reward:r1': true, 'reward:r2': true }).at(-1)).toEqual({ kind: 'reward', selected: 1, total: 2, partial: 0 })
+        expect(summarizeCollection(groups, {}).chapters[1].rows.some(row => row.kind === 'reward')).toBe(false)
+    })
+
     it('has only the chapters there are groups for, and none without groups', () => {
         expect(summarizeCollection([{ title: 'Core', codes: ['core'], kind: 'core' }], {}).chapters).toEqual([{ chapter: 1, rows: [{ kind: 'core', selected: 0, total: 1, partial: 0 }] }])
         expect(summarizeCollection([], {}).chapters).toEqual([])

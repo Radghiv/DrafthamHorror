@@ -8,6 +8,8 @@ import { DEFAULT_ANIMATION_SPEED } from '../../data/AnimationSpeed'
 import { restoreDraftState, restoreSettings } from '../draftState'
 import { newSeed } from '../../random'
 import { SEALED_SETTINGS, SEALED_MAX_EXTRA } from '../../draft/Sealed'
+import { withTabooDeckbuilding } from '../../data/Taboo'
+import { investigatorChoices } from '../../data/InvestigatorChoices'
 
 export const COLLECTION_CONFIRMED_KEY = 'draftham.collectionConfirmed'
 export const CARDS_PER_ROW_KEY = 'draftham.cardsPerRow'
@@ -62,6 +64,9 @@ const initialState = {
     investigatorDraftOptions: { count: 4, parallel: true, classes: ['guardian', 'seeker', 'rogue', 'mystic', 'survivor', 'neutral'], excluded: [] },
     investigatorPool: [],
     investigatorDrafting: false,
+    // the entry picked in the investigator draft while its deckbuilding choices (secondary class, deck size...) are being made, before the deck
+    // draft starts; null otherwise. The investigator draft goes on meanwhile (investigatorDrafting, the pool), so Back returns to it.
+    investigatorChosen: null,
 
     // column of the cost curve being hovered (0 = skills, 1 to 6 = cost 0 to 5+): its cards are highlighted in the lists
     highlightCost: null,
@@ -111,6 +116,7 @@ const settingsSlice = createSlice({
     name: 'settings',
     initialState,
     reducers: {
+        // payload.data is the investigator's card as the taboo list chosen has it (see withTabooDeckbuilding)
         changeInvestigator(state, action) {
             state.investigatorData = action.payload.data
             state.investigator = state.investigatorData.name
@@ -121,34 +127,14 @@ const settingsSlice = createSlice({
                 state.primaryClass = state.investigatorData.faction_code
             }
 
-            const secondaryOptions = state.investigatorData.deck_options.filter(item => item.name === 'Secondary Class')
-            if (secondaryOptions.length > 0) {
-                state.secondaryClass = secondaryOptions[0].faction_select[0]
-            }   
+            Object.assign(state, investigatorChoices(state.investigatorData, current(state), false))
+        },
+        // The same investigator under another taboo list, which may change its deck options (Mandy Thompson's deck size): the choices it still
+        // offers are kept
+        refreshInvestigatorData(state, action) {
+            state.investigatorData = action.payload
 
-            const classOptions = state.investigatorData.deck_options.filter(item => item.name === 'Class Choice')
-            for (let i = 0; i < classOptions.length; i++) {
-                // i = 0 => 'guardian', 1 => 'seeker'
-                state.classChoices[classOptions[i].id] = classOptions[i].faction_select[i]
-            }   
-
-            state.deckSize = state.investigatorData.deck_requirements.size
-        
-            const decksizeOptions = state.investigatorData.deck_options.filter(item => item.name === 'Deck Size')
-            if (decksizeOptions.length > 0) {
-                state.selectedDeckSize = decksizeOptions[0].deck_size_select[0]
-            }
-            else {
-                state.selectedDeckSize = ''
-            }
-
-            const traitChoiceOptions = state.investigatorData.deck_options.filter(item => item.name === 'Trait Choice')
-            if (traitChoiceOptions.length > 0) {
-                state.traitChoice = traitChoiceOptions[0].option_select[0].name
-            }
-            else {
-                state.traitChoice = ''
-            }
+            Object.assign(state, investigatorChoices(state.investigatorData, current(state), true))
         },
         changeSetting: {
             reducer(state, action) {
@@ -172,16 +158,16 @@ const settingsSlice = createSlice({
                         state.selectedDeckSize = parseInt(action.payload.value)
                         state.deckSize = parseInt(action.payload.value)
                         break
-                    case 'TraitChoice':
-                        // this assumes no other investigator based deck size shenanigans
+                    case 'TraitChoice': {
+                        // this assumes no other investigator based deck size shenanigans; a trait without a size of its own takes back the
+                        // cards that another one had added
                         state.traitChoice = action.payload.value
 
                         const traitOptions = state.investigatorData.deck_options.filter(item => item.name === 'Trait Choice')[0].option_select.filter(item => item.name === action.payload.value)
-                        
-                        if (traitOptions.length > 0 && traitOptions[0].size) {
-                            state.deckSize = state.investigatorData.deck_requirements.size + traitOptions[0].size
-                        }
+
+                        state.deckSize = state.investigatorData.deck_requirements.size + (traitOptions.length > 0 && traitOptions[0].size ? traitOptions[0].size : 0)
                         break
+                    }
                     case 'SelectedTaboo':
                         state.selectedTaboo = parseInt(action.payload.value)
                         break
@@ -331,6 +317,7 @@ const settingsSlice = createSlice({
             state.upgradeAfterLevel0 = false
             state.investigatorPool = []
             state.investigatorDrafting = false
+            state.investigatorChosen = null
             state.undoDepth = 0
         },
         setInvestigatorMode(state, action) {
@@ -348,6 +335,7 @@ const settingsSlice = createSlice({
         beginInvestigatorDraft(state, action) {
             state.investigatorPool = action.payload
             state.investigatorDrafting = true
+            state.investigatorChosen = null
         },
         replaceInvestigatorInPool(state, action) {
             state.investigatorPool[action.payload.index] = action.payload.entry
@@ -355,6 +343,10 @@ const settingsSlice = createSlice({
         endInvestigatorDraft(state) {
             state.investigatorPool = []
             state.investigatorDrafting = false
+            state.investigatorChosen = null
+        },
+        setInvestigatorChosen(state, action) {
+            state.investigatorChosen = action.payload
         },
         setUpgradeAfterLevel0(state, action) {
             state.upgradeAfterLevel0 = action.payload
@@ -470,14 +462,41 @@ function changeInvestigatorList(entry) {
                 && (newVersion ? cardData[key].pack_name === set : true)
         })[0]
         console.log('investigatorID', investigatorID, name, parallel)
-        dispatch(changeInvestigator({ data: cardData[investigatorID], parallel: parallel }))
+        dispatch(changeInvestigator({ data: investigatorUnderTaboo(getState, cardData[investigatorID]), parallel: parallel }))
     }
 }
 
 function changeInvestigatorDeck(data, parallel) {
     return function changeInvestigatorThunk(dispatch, getState) {
-        dispatch(changeInvestigator( { data: data, parallel: parallel }))
+        dispatch(changeInvestigator( { data: investigatorUnderTaboo(getState, data), parallel: parallel }))
     }
+}
+
+// An investigator's card with the deckbuilding of the taboo list chosen
+function investigatorUnderTaboo(getState, card) {
+    const { data, settings } = getState()
+
+    return withTabooDeckbuilding(card, data.tabooData, settings.selectedTaboo)
+}
+
+// The taboo list chosen (or the lists themselves) changed: the investigator chosen gets the deckbuilding of the new list, keeping the choices it still
+// offers. Not during a draft, whose investigator is the one it started with.
+function refreshInvestigatorTaboo(dispatch, getState) {
+    const { settings, data } = getState()
+
+    if (!settings.investigatorData || !data.cardData || settings.drafting || settings.complete || data.deckLoaded) return
+
+    const card = data.cardData.find(item => item.code === settings.investigatorData.code)
+
+    if (!card) return
+
+    const updated = withTabooDeckbuilding(card, data.tabooData, settings.selectedTaboo)
+
+    if (JSON.stringify(updated.deck_options) === JSON.stringify(settings.investigatorData.deck_options)
+        && JSON.stringify(updated.deck_requirements) === JSON.stringify(settings.investigatorData.deck_requirements)) return
+
+    dispatch(refreshInvestigatorData(updated))
+    dispatch(calculateFilteredCount)
 }
 
 function calculateFilteredCount(dispatch, getState) {
@@ -550,8 +569,8 @@ function calculateFilteredCount(dispatch, getState) {
     dispatch(changeSetting('FilteredResearch', research))
 }
 
-export const { changeInvestigator, changeSetting, beginDraft, endDraft, reset, updateImageOverlay, setSetupStep, confirmCollection, setCollectionOpen, setUpgradeAfterLevel0, setCardsPerRow, setAnimationSpeed, setAnimateTogether, setScrollToTop, addBannedCard, removeBannedCard, clearBannedCards, setHighlightCost, setUndoDepth, changeSeed, setLanguage,
-    setInvestigatorMode, clearInvestigator, setInvestigatorDraftOption, beginInvestigatorDraft, endInvestigatorDraft, replaceInvestigatorInPool } = settingsSlice.actions
-export { changeInvestigatorList, changeInvestigatorDeck, calculateFilteredCount }
+export const { changeInvestigator, refreshInvestigatorData, changeSetting, beginDraft, endDraft, reset, updateImageOverlay, setSetupStep, confirmCollection, setCollectionOpen, setUpgradeAfterLevel0, setCardsPerRow, setAnimationSpeed, setAnimateTogether, setScrollToTop, addBannedCard, removeBannedCard, clearBannedCards, setHighlightCost, setUndoDepth, changeSeed, setLanguage,
+    setInvestigatorMode, clearInvestigator, setInvestigatorDraftOption, beginInvestigatorDraft, endInvestigatorDraft, replaceInvestigatorInPool, setInvestigatorChosen } = settingsSlice.actions
+export { changeInvestigatorList, changeInvestigatorDeck, calculateFilteredCount, refreshInvestigatorTaboo }
 
 export default settingsSlice.reducer

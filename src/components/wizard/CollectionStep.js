@@ -8,15 +8,26 @@ import useCollectionGroups from '../useCollectionGroups'
 
 import { cardImageUrls } from '../../data/CardImages'
 import { boxArtFor } from '../../data/BoxArt'
-import { CheckIcon, FoldAllIcon, UnfoldAllIcon, WarningIcon } from './Icons'
+import { rewardKey } from '../../data/Rewards'
+import useCardOverlay from '../OverlayImage'
+import { CheckIcon, FoldAllIcon, UnfoldAllIcon, WarningIcon, RewardIcon } from './Icons'
 import TabooField from './TabooField'
 import CachePanel from './CachePanel'
 import BanList from './BanList'
 
 function CollectionStep() {
     const t = useT()
-    const { packName } = useCardName()
+    const { packName, cardName } = useCardName()
     const collection = useSelector(state => state.collection)
+    const doCardOverlay = useCardOverlay()
+
+    // big preview of a reward, for the pointer and for the keyboard
+    const preview = card => ({
+        onPointerEnter: event => doCardOverlay(card, event),
+        onPointerLeave: () => doCardOverlay(null),
+        onFocus: event => doCardOverlay(card, event),
+        onBlur: () => doCardOverlay(null)
+    })
 
     // the groups come from the pack list of ArkhamDB (so new packs appear by themselves), or the built-in layout without it
     const groups = useCollectionGroups()
@@ -53,6 +64,10 @@ function CollectionStep() {
         // one switch for the whole cycle: on when every pack is selected, "mixed" when only some are
         const switchState = allSelected ? 'true' : selected > 0 ? 'mixed' : 'false'
 
+        // the campaign rewards of its packs: marked one by one when a campaign unlocks them (the switch of the cycle leaves them alone)
+        const rewards = group.rewards || []
+        const earned = rewards.filter(card => collection[rewardKey(card.code)]).length
+
         // the art behind the group: the box of its product (or boxes), or else the picture of the card that stands for it
         const box = boxArtFor(group.codes)
         const boxes = box.urls
@@ -86,6 +101,11 @@ function CollectionStep() {
                         </button>
                     </h3>
                     <div className="cycle-actions">
+                        {rewards.length > 0 ?
+                            <span className={'cycle-reward-count' + (earned > 0 ? ' is-earned' : '')} title={t('Campaign rewards earned: {earned} of {total}', { earned: earned, total: rewards.length })}>
+                                <RewardIcon size={15} />{earned}/{rewards.length}
+                            </span>
+                            : null}
                         <span className="cycle-count">{selected}/{group.codes.length}</span>
                         <button type="button" role="switch" className="switch" aria-checked={switchState}
                             title={allSelected ? t('Deselect all in {title}', { title: group.title }) : t('Select all in {title}', { title: group.title })} aria-label={t('All packs in {title}', { title: group.title })}
@@ -108,6 +128,28 @@ function CollectionStep() {
                         )
                     })}
                 </div>
+                {rewards.length > 0 ?
+                    <div className="cycle-rewards">
+                        <p className="cycle-rewards-title"><RewardIcon size={16} />{t('Campaign rewards')}</p>
+                        <div className="chips">
+                            {rewards.map(card => {
+                                const isOn = !!collection[rewardKey(card.code)]
+                                const packOn = !!collection[card.pack_code]
+
+                                // a reward can be marked whatever its pack, but it is only used with the pack selected
+                                return (
+                                    <button type="button" className={'chip chip-reward' + (packOn ? '' : ' is-unavailable')} key={card.code} aria-pressed={isOn}
+                                        title={packOn ? undefined : t('Select {pack} to use this reward', { pack: packName(card.pack_code) })}
+                                        onClick={() => dispatch(changeCollection(isOn ? 'Off' : 'On', [rewardKey(card.code)]))} {...preview(card)}>
+                                        <span className="chip-check"><CheckIcon size={14} /></span>
+                                        <span className="chip-label" data-text={cardName(card)}>{cardName(card)}</span>
+                                    </button>
+                                )
+                            })}
+                        </div>
+                        <p className="field-hint">{t('Mark the rewards your campaigns have unlocked: only those can be drafted.')}</p>
+                    </div>
+                    : null}
                     </div>
                 </div>
             </section>

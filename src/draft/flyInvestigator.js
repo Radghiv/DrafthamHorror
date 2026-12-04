@@ -54,10 +54,12 @@ function launch(source, from, backdrop, speed) {
                 return
             }
 
-            // where it goes: the investigator of the left column; with the column in a drawer (or none, on a phone) toward the button that opens it
-            const place = document.querySelector('#draft-left-panel .investigator-div')
+            // where it goes: the investigator of the screen of its deckbuilding choices, or of the left column of the deck draft; with the column in
+            // a drawer (or none, on a phone) toward the button that opens it. Looked up by id: the copies of the screen that is leaving have
+            // the same classes, but no ids.
+            const place = [document.querySelector('#investigator-choices-card .investigator-div'), document.querySelector('#draft-left-panel .investigator-div')].find(onScreen)
 
-            if (onScreen(place)) {
+            if (place) {
                 target = place
                 target.style.opacity = '0'
 
@@ -153,25 +155,24 @@ export function startResumeFlight(animationSpeed) {
     return launch(null, null, backdrop, speed)
 }
 
-// Starting the draft from the setup: the setup screen fades away and the chosen investigator's card (the front, from the left column of the
-// setup) flies to the left column of the draft screen. With no card to fly (the investigator is drafted next) the screens just cross-fade.
-// Call it BEFORE the draft is started.
-export function startSetupFlight(animationSpeed) {
+// A screen fades away and the front of the investigator's card on it (cardSelector, inside the screen) flies to the left column of the draft
+// screen. With no card to fly the screens just cross-fade.
+function startScreenFlight(animationSpeed, screenSelector, cardSelector) {
     const speed = motionSpeed(animationSpeed)
 
     if (!speed || !document.body.animate || reducedMotion()) return null
 
-    const wizard = document.querySelector('.wizard')
-    const card = document.querySelector('.wizard-left .investigator-div')
+    const screen = document.querySelector(screenSelector)
+    const card = document.querySelector(screenSelector + ' ' + cardSelector)
 
-    if (!wizard) return null
+    if (!screen) return null
 
     const lifted = card ? liftedCopy(card, 'draft-left') : null
-    const backdrop = copyOf(wizard)
+    const backdrop = copyOf(screen)
 
     if (backdrop) {
         // the card that flies is not left behind in the copy of the screen
-        const left = backdrop.querySelector('.wizard-left .investigator-div')
+        const left = backdrop.querySelector(cardSelector)
 
         if (left && lifted) left.style.visibility = 'hidden'
     }
@@ -179,4 +180,17 @@ export function startSetupFlight(animationSpeed) {
     if (!backdrop && !lifted) return null
 
     return launch(lifted ? lifted.copy : null, lifted ? lifted.from : null, backdrop, speed)
+}
+
+// Starting the draft from the setup: the setup screen fades away and the chosen investigator's card (the front, from the left column of the
+// setup) flies to the left column of the draft screen. With no card to fly (the investigator is drafted next) the screens just cross-fade.
+// Call it BEFORE the draft is started.
+export function startSetupFlight(animationSpeed) {
+    return startScreenFlight(animationSpeed, '.wizard', '.wizard-left .investigator-div')
+}
+
+// Starting the deck draft from the deckbuilding choices of a drafted investigator: the same, from the card of that screen. Call it BEFORE the
+// draft is started.
+export function startChoicesFlight(animationSpeed) {
+    return startScreenFlight(animationSpeed, '.investigator-choices', '.investigator-choices-card .investigator-div')
 }

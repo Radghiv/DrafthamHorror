@@ -918,6 +918,25 @@ input, select {
     padding: 0;
     cursor: default;
 }
+/* the column beside the previewed card: what the taboo list changes on it, over its customizations; together they keep to the height of the card */
+.overlaySide {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    width: 360px;
+    max-height: var(--preview-height);
+}
+.overlaySide > .overlayCustomizations {
+    flex: 0 1 auto;
+    min-height: 0;
+}
+.overlaySide > .overlayTaboo {
+    flex: none;
+    max-height: calc(var(--preview-height) / 2);
+}
+.overlayTaboo h3 {
+    color: var(--primary);
+}
 .previewRow > * {
     flex: none;
 }
@@ -2211,6 +2230,41 @@ a {
     font-weight: 700;
     color: var(--muted);
 }
+/* the campaign rewards of a group: how many are earned in the banner (seen while the group is folded), and a row of chips under its packs */
+.cycle-reward-count {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-right: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+}
+.cycle-reward-count.is-earned {
+    color: var(--primary);
+}
+.cycle-rewards {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+}
+.cycle-rewards-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+}
+.cycle-rewards .field-hint {
+    margin: 8px 0 0;
+}
+/* a reward whose pack isn't selected: it can be marked, but it isn't used */
+.chip-reward.is-unavailable {
+    opacity: 0.55;
+    border-style: dashed;
+}
 .chips {
     display: flex;
     flex-wrap: wrap;
@@ -2428,20 +2482,23 @@ a {
     padding: 4px 8px;
 }
 .draft-aside .investigator-grid,
-.draft-left .investigator-grid {
+.draft-left .investigator-grid,
+.investigator-choices-card .investigator-grid {
     margin: 0;
     gap: 10px;
 }
 /* front and back one above the other, each as wide as the panel; portrait images are turned to fill the landscape frame */
 .draft-aside .investigator-grid,
 .draft-left .investigator-grid,
-.wizard-summary .investigator-grid {
+.wizard-summary .investigator-grid,
+.investigator-choices-card .investigator-grid {
     grid-template-columns: 1fr;
     grid-template-rows: none;
 }
 .draft-aside .investigator-div,
 .draft-left .investigator-div,
-.wizard-summary .investigator-div {
+.wizard-summary .investigator-div,
+.investigator-choices-card .investigator-div {
     position: relative;
     aspect-ratio: 1.4;
     height: auto;
@@ -2449,9 +2506,11 @@ a {
 .draft-aside .investigator-image.rotatecw,
 .draft-left .investigator-image.rotatecw,
 .wizard-summary .investigator-image.rotatecw,
+.investigator-choices-card .investigator-image.rotatecw,
 .draft-aside .investigator-image.rotateccw,
 .draft-left .investigator-image.rotateccw,
-.wizard-summary .investigator-image.rotateccw {
+.wizard-summary .investigator-image.rotateccw,
+.investigator-choices-card .investigator-image.rotateccw {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -2460,16 +2519,19 @@ a {
 }
 .draft-aside .investigator-image.rotatecw,
 .draft-left .investigator-image.rotatecw,
-.wizard-summary .investigator-image.rotatecw {
+.wizard-summary .investigator-image.rotatecw,
+.investigator-choices-card .investigator-image.rotatecw {
     transform: translate(-50%, -50%) rotate(90deg);
 }
 .draft-aside .investigator-image.rotateccw,
 .draft-left .investigator-image.rotateccw,
-.wizard-summary .investigator-image.rotateccw {
+.wizard-summary .investigator-image.rotateccw,
+.investigator-choices-card .investigator-image.rotateccw {
     transform: translate(-50%, -50%) rotate(-90deg);
 }
 .draft-aside .investigator-div,
-.draft-left .investigator-div {
+.draft-left .investigator-div,
+.investigator-choices-card .investigator-div {
     border-radius: 12px;
     overflow: hidden;
 }
@@ -2862,6 +2924,31 @@ a {
 /* panel padding + border, by panel */
 .wizard-summary .settingsDiv {
     --list-panel-edge: 17px;
+}
+
+/* the deckbuilding choices of a drafted investigator: its card beside the choices (one above the other on a narrow screen) */
+.investigator-choices {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+}
+.investigator-choices-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+.investigator-choices-form .panel-title,
+.investigator-choices-form .panel-lead {
+    margin: 0;
+}
+@media only screen and (max-width: 760px) {
+    .investigator-choices {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .investigator-choices-card {
+        max-width: 420px;
+    }
 }
 
 /* investigator draft: front and back of each card, a pick button and a redraw button */
@@ -4649,6 +4736,13 @@ main:focus {
     .phone-confirm.no-dock {
         right: calc(12px + env(safe-area-inset-right, 0px));
     }
+}
+/* the deckbuilding choices of a drafted investigator: Back and Start draft, the second taking the room */
+.phone-confirm.investigator-choices-strip {
+    padding-left: 6px;
+}
+.phone-confirm.investigator-choices-strip .btn-primary {
+    flex: 1;
 }
 
 /* no sliding or bouncing for those who asked for less motion */

@@ -10,6 +10,7 @@ import { addModifiers, updateDraftModifiers, availableUpgrades, fillCardModifier
 import { isSealedDraft, isSealedBuild, isSealedXpPhase, sealedExtraFor, sealedPoolSizeFor, sealedMaxCopies, sealedCardRemovable, sealedEntryId, compareSealedCards } from './Sealed'
 import DraftPhases, { isUpgrade, isLevel0Build, isLevel0Upgrade } from '../data/DraftPhases'
 import ResearchLogs from '../data/ResearchLogs'
+import { deckOptionsFor, collectorCategory, COLLECTOR, COLLECTOR_DECK_SIZE } from '../data/Rewards'
 
 export function fillDraft() {
     return function fillDraftThunk(dispatch, getState) {
@@ -301,7 +302,7 @@ export function proportionContext(state) {
 
     const limits = {}
 
-    ;(settings.investigatorData.deck_options || []).forEach((option, index) => {
+    deckOptionsFor(settings.investigatorData, draft.mergedList).forEach((option, index) => {
         if (option.limit && !option.not) limits[index] = option.limit
     })
 
@@ -576,26 +577,42 @@ function trimSealedPool(dispatch, getState) {
         .filter(card => !taken.has(sealedEntryId(card)) && legal.has(card.key) && inDeck(card.key) < maxCopies(card))
         .map(card => current.get(sealedEntryId(card)) || card)
 
+    // deals up to count more cards of the list into the pool (cards the deck can still take, and not more of a card than the pool can hold)
+    const dealMore = (cards, count) => {
+        const counts = {}
+
+        dealt.forEach(card => { counts[card.key] = (counts[card.key] || 0) + 1 })
+
+        const caps = card => duplicates ? sealedMaxCopies(card, true) : 1
+        const firstId = dealt.reduce((highest, card) => Math.max(highest, typeof card.poolId === 'number' ? card.poolId : -1), -1) + 1
+        const added = drawCards(cards.filter(card => inDeck(card.code) < maxCopies(card)), count, caps, counts)
+            .map((card, index) => newSealedCard(card, firstId + index, state, draftTarget - draftProgress))
+
+        if (added.length > 0) {
+            dealt = [...dealt, ...added].sort(compareSealedCards)
+            pool = [...pool, ...added].sort(compareSealedCards)
+
+            dispatch(setSealedPool(dealt))
+        }
+    }
+
     if (phase === DraftPhases.UpgradeLevel0AddPhase || phase === DraftPhases.VersatilePhase) {
         const wanted = sealedSizing(state, context).size
 
-        if (pool.length < wanted) {
-            const counts = {}
+        if (pool.length < wanted) dealMore(filteredData, wanted - pool.length)
+    }
 
-            dealt.forEach(card => { counts[card.key] = (counts[card.key] || 0) + 1 })
+    // Collector opens a deck option for one card (a Relic or Charm asset of another class) that the pool, dealt before it was picked, has none
+    // of: while the option is open the pool gets as many of those cards as the percentage says for one card
+    const collectorOption = phase === DraftPhases.BuildPhase1 ? collectorCategory(state.settings.investigatorData, state.draft.mergedList) : -1
 
-            const caps = card => duplicates ? sealedMaxCopies(card, true) : 1
-            const firstId = dealt.reduce((highest, card) => Math.max(highest, typeof card.poolId === 'number' ? card.poolId : -1), -1) + 1
-            const added = drawCards(filteredData.filter(card => inDeck(card.code) < maxCopies(card)), wanted - pool.length, caps, counts)
-                .map((card, index) => newSealedCard(card, firstId + index, state, draftTarget - draftProgress))
+    if (collectorOption >= 0) {
+        const opened = filteredData.filter(card => card.limitCategory === collectorOption)
+        const openedCodes = new Set(opened.map(card => card.code))
+        const wanted = Math.min(opened.length, sealedPoolSizeFor(1, sealedExtraFor(state.settings, phase)))
+        const inPool = pool.filter(card => openedCodes.has(card.key)).length
 
-            if (added.length > 0) {
-                dealt = [...dealt, ...added].sort(compareSealedCards)
-                pool = [...pool, ...added].sort(compareSealedCards)
-
-                dispatch(setSealedPool(dealt))
-            }
-        }
+        if (inPool < wanted) dealMore(opened, wanted - inPool)
     }
 
     // the cost of an upgrade depends on the deck (the card it upgrades, the discounts) and on the experience that is left: the cards that stay are
@@ -805,6 +822,11 @@ function DraftCard(dispatch, getState, card, filteredData, draftTarget) {
         deckSize = deckSize + 5
         dispatch(changeSetting('DeckSize', deckSize))
         dispatch(addLevel0('Versatile', 5))
+    }
+    // (its deck option comes with it: the filter adds it while the deck has the card)
+    if (card.name === COLLECTOR) {
+        deckSize = deckSize + COLLECTOR_DECK_SIZE
+        dispatch(changeSetting('DeckSize', deckSize))
     }
     if ((phase === DraftPhases.UpgradeLevel0AddPhase || phase === DraftPhases.UpgradePhase) && card.name === 'Adaptable') {
         dispatch(addLevel0('Adaptable', 2))

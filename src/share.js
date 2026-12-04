@@ -2,6 +2,7 @@ import { changeCollection } from './features/collection/collectionSlice'
 import { changeSetting, calculateFilteredCount, setSetupStep, confirmCollection, changeSeed, addBannedCard, clearBannedCards } from './features/settings/settingsSlice'
 import { selectInvestigatorEntry } from './features/settings/investigatorActions'
 import { investigatorEntries, findInvestigatorCard } from './data/InvestigatorList'
+import { isRewardKey } from './data/Rewards'
 
 // A link that carries a build setup (investigator, rules, taboo list, collection, ban list and the seed of the draft), so somebody else can
 // start the same draft. Upgrades are not shared: they start from a deck that may be private.
@@ -113,11 +114,16 @@ export function applySharedSetup(payload) {
 
         const known = Object.keys(getState().collection)
 
+        // (the collection carries the campaign rewards that were earned: they are taken even before this page has fetched them)
         dispatch(changeCollection('Off', known))
-        dispatch(changeCollection('On', (payload.collection || []).filter(code => known.includes(code))))
+        dispatch(changeCollection('On', (payload.collection || []).filter(code => known.includes(code) || isRewardKey(code))))
 
         dispatch(clearBannedCards())
         ;(payload.banned || []).forEach(name => dispatch(addBannedCard(name)))
+
+        // the taboo list before the investigator: it can change how the investigator's deck is built (Mandy Thompson's deck size). A taboo list
+        // this version doesn't know keeps the default one.
+        if (tabooData && (payload.taboo === 0 || tabooData.some(item => item.id === payload.taboo))) dispatch(changeSetting('SelectedTaboo', payload.taboo))
 
         dispatch(selectInvestigatorEntry(payload.investigator))
 
@@ -128,7 +134,8 @@ export function applySharedSetup(payload) {
             dispatch(changeSetting('ClassChoice2', payload.classChoices.faction_2))
         }
         if (payload.traitChoice) dispatch(changeSetting('TraitChoice', payload.traitChoice))
-        if (payload.selectedDeckSize) dispatch(changeSetting('SelectedDeckSize', payload.selectedDeckSize))
+        // (only when the investigator offers one under the taboo list: the newer lists fix Mandy Thompson's deck size)
+        if (payload.selectedDeckSize && getState().settings.investigatorData.deck_options.some(option => option.name === 'Deck Size')) dispatch(changeSetting('SelectedDeckSize', payload.selectedDeckSize))
 
         dispatch(changeSetting('Tab', 'Build Deck'))
         dispatch(changeSetting('DraftType', payload.draftType))
@@ -151,9 +158,6 @@ export function applySharedSetup(payload) {
         ;(payload.draftUseLimited || []).forEach((value, index) => {
             if (getState().settings.draftUseLimited[index] !== value) dispatch(changeSetting('DraftUseLimited', { phase: index + 1 }))
         })
-
-        // a taboo list this version doesn't know keeps the default one
-        if (tabooData && (payload.taboo === 0 || tabooData.some(item => item.id === payload.taboo))) dispatch(changeSetting('SelectedTaboo', payload.taboo))
 
         dispatch(changeSeed(payload.seed || ''))
         dispatch(confirmCollection())

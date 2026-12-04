@@ -2,6 +2,7 @@ import { createSlice } from '@reduxjs/toolkit'
 
 import { calculateFilteredCount } from '../settings/settingsSlice'
 import { loadJSON } from '../../storage'
+import { rewardKey } from '../../data/Rewards'
 
 export const COLLECTION_STORAGE_KEY = 'draftham.collection'
 
@@ -23,7 +24,7 @@ const defaultCollection = {
 const savedCollection = loadJSON(COLLECTION_STORAGE_KEY, {})
 const initialState = { ...defaultCollection }
 
-// packs added later (known from ArkhamDB) are saved too
+// packs added later (known from ArkhamDB) are saved too, and so are the campaign rewards ('reward:<code>', see data/Rewards.js)
 Object.keys(savedCollection).forEach(code => {
     const value = savedCollection[code]
 
@@ -45,6 +46,12 @@ const collectionSlice = createSlice({
                 if (!(code in state)) state[code] = 1
             })
         },
+        // campaign rewards (by card code) not seen before start not earned: a reward can't be used until a campaign unlocks it
+        registerRewards(state, action) {
+            action.payload.forEach(code => {
+                if (!(rewardKey(code) in state)) state[rewardKey(code)] = false
+            })
+        },
         setOn(state, action) {
             action.payload.forEach(element => {
                 state[element] = true
@@ -62,7 +69,7 @@ function changeCollection(name, sets) {
     }
 }
 
-export const { setOff, setOn, registerPacks } = collectionSlice.actions
+export const { setOff, setOn, registerPacks, registerRewards } = collectionSlice.actions
 export { changeCollection }
 
 export default collectionSlice.reducer

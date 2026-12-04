@@ -4,6 +4,7 @@ import { useSelector, useDispatch } from 'react-redux'
 
 import { pickInvestigator, startInvestigatorDraft, redrawInvestigator, eligibleInvestigators } from '../features/settings/investigatorActions'
 import { findInvestigatorCard } from '../data/InvestigatorList'
+import { withTabooDeckbuilding } from '../data/Taboo'
 import useInvestigatorEntries from './useInvestigatorEntries'
 import { OfficialColorForClass } from '../data/ClassColors'
 import useCardOverlay from './OverlayImage'
@@ -43,6 +44,8 @@ function InvestigatorPick() {
     const pool = useSelector(state => state.settings.investigatorPool)
     const options = useSelector(state => state.settings.investigatorDraftOptions)
     const cardData = useSelector(state => state.data.cardData)
+    const tabooData = useSelector(state => state.data.tabooData)
+    const selectedTaboo = useSelector(state => state.settings.selectedTaboo)
     const scrollToTop = useSelector(state => state.settings.scrollToTop)
     const animationSpeed = useSelector(state => state.settings.animationSpeed)
     const allEntries = useInvestigatorEntries()
@@ -69,7 +72,12 @@ function InvestigatorPick() {
         if (scrollOnArrival.current) window.scrollTo(0, 0)
     }, [])
 
-    const entries = pool.map(entry => ({ entry: entry, card: findInvestigatorCard(entry, cardData) }))
+    // (the cards that come with an investigator follow the taboo list: it can change its deck size)
+    const entries = pool.map(entry => {
+        const card = findInvestigatorCard(entry, cardData)
+
+        return { entry: entry, card: card, deckbuilding: withTabooDeckbuilding(card, tabooData, selectedTaboo) }
+    })
 
     // a redrawn investigator can't be the selected one any more
     const current = pool.includes(selected) ? selected : null
@@ -127,7 +135,7 @@ function InvestigatorPick() {
                 : null}
             {!phone && headerSlot ? createPortal(<button type="button" className="btn btn-secondary header-redraw" onClick={handleReroll}><RedrawIcon /> {t('Redraw all')}</button>, headerSlot) : null}
             <div className="investigator-pick-grid">
-                {entries.map(({ entry, card }, index) => {
+                {entries.map(({ entry, card, deckbuilding }, index) => {
                     const isSelected = current === entry
                     const classColor = card ? OfficialColorForClass(card.faction_code) : undefined
 
@@ -136,10 +144,10 @@ function InvestigatorPick() {
                             <button type="button" className="investigator-tile-main" aria-pressed={isSelected} onClick={() => handleClick(entry)}>
                                 <InvestigatorImage card={card} side="front" alt={t('{name} (front)', { name: entry })} />
                                 <InvestigatorImage card={card} side="back" alt={t('{name} (back)', { name: entry })} />
-                                {phone ? null : <RequiredThumbs investigator={card} />}
+                                {phone ? null : <RequiredThumbs investigator={deckbuilding} />}
                                 <span className="investigator-tile-name">{entry}</span>
                             </button>
-                            {phone ? <RequiredThumbs investigator={card} tap caption /> : null}
+                            {phone ? <RequiredThumbs investigator={deckbuilding} tap caption /> : null}
                             {phone ?
                                 <div className="draft-tile-actions">
                                     <button type="button" className="tile-action" disabled={!canRedraw} aria-label={t('Redraw {name}', { name: entry })} onClick={() => redraw(index)}><RedrawIcon /><span>{t('Redraw')}</span></button>

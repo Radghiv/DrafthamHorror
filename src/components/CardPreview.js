@@ -13,6 +13,7 @@ import { cardPageUrl } from '../data/ArkhamDbLinks'
 import { ExternalLinkIcon } from './wizard/Icons'
 import { textBoxFor } from '../data/CardTextBox'
 import { researchConnected } from '../data/ResearchCards'
+import { tabooEntry } from '../data/Taboo'
 import { useT } from '../i18n'
 
 const GAP = 16
@@ -120,6 +121,41 @@ function CustomizationsPanel(props) {
                     <p key={index} className="customizationLine"><span className="customizationSquares">{match[1]}</span><span>{formatMarkup(match[2])}</span></p> :
                     <p key={index}>{formatMarkup(line)}</p>
             })}
+        </div>
+    )
+}
+
+// What the taboo list chosen changes on the card: ArkhamDB's text of the change (in English: its translated sites have none) or, for the
+// entries that only change the experience, by how much (chained cards cost more, unchained ones less)
+function TabooPanel(props) {
+    const { entry } = props
+
+    const t = useT()
+
+    let text = null
+
+    if (entry.text) text = <Paragraphs text={entry.text} />
+    else if (entry.xp > 0) text = <p>{t('Chained: +{xp} XP', { xp: entry.xp })}</p>
+    else if (entry.xp < 0) text = <p>{t('Unchained: −{xp} XP', { xp: -entry.xp })}</p>
+
+    if (!text) return null
+
+    return (
+        <div className="overlayCustomizations overlayTaboo">
+            <h3>{t('Taboo list')}</h3>
+            {text}
+        </div>
+    )
+}
+
+// The column beside the card: the change of the taboo list, then the customizations
+function SidePanels(props) {
+    const { taboo, customizations } = props
+
+    return (
+        <div className="overlaySide">
+            {taboo ? <TabooPanel entry={taboo} /> : null}
+            {customizations ? <CustomizationsPanel text={customizations} /> : null}
         </div>
     )
 }
@@ -268,7 +304,7 @@ function PreviewPicture(props) {
 // customizations under it (beside it when the screen is wide enough), in a layer that scrolls. Tapping anywhere closes it: the click
 // reaches the backdrop around it.
 function PinnedPreview(props) {
-    const { urls, card, bonded, customizations, texts, textInPanel, mainRatio, side } = props
+    const { urls, card, bonded, customizations, taboo, texts, textInPanel, mainRatio, side } = props
 
     const { cardName, cardSubname } = useCardName()
 
@@ -292,6 +328,7 @@ function PinnedPreview(props) {
                         ))}
                     </div>
                     : null}
+                {taboo ? <TabooPanel entry={taboo} /> : null}
                 {customizations ? <CustomizationsPanel text={customizations} /> : null}
             </div>
         </div>
@@ -308,6 +345,8 @@ function PreviewContents() {
     const code = useSelector(state => state.settings.imagecode)
     const pinned = useSelector(state => state.settings.imagepinned)
     const cardData = useSelector(state => state.data.cardData)
+    const tabooData = useSelector(state => state.data.tabooData)
+    const selectedTaboo = useSelector(state => state.settings.selectedTaboo)
     const { customizationText, cardTexts, cardName, cardSubname } = useCardName()
 
     if (!urls) return null
@@ -319,6 +358,9 @@ function PreviewContents() {
         card.bonded_cards.map(item => ({ card: cardData.find(other => other.code === item.code), count: item.count })).filter(item => item.card) : []
     const bonded = [...bondedCards, ...researchConnected(card, cardData).filter(other => !bondedCards.some(item => item.card.code === other.code)).map(other => ({ card: other, count: 1 }))]
     const customizations = card && card.customization_text ? customizationText(card) : null
+    // (read from the taboo lists, not from the card: the card data only gets the taboo list when a draft starts)
+    const tabooChange = card ? tabooEntry(card.code, tabooData, selectedTaboo) : null
+    const taboo = tabooChange && (tabooChange.text || tabooChange.xp) ? tabooChange : null
     const texts = card ? cardTexts(card) : null
 
     const viewportWidth = window.innerWidth
@@ -326,7 +368,8 @@ function PreviewContents() {
     const fullHeight = Math.min(0.92 * viewportHeight, Math.max(0.6 * viewportHeight, 525))
 
     const hasBonded = bonded.length > 0
-    const hasCustomizations = !!customizations
+    // the column beside the card, with the change of the taboo list and the customizations
+    const hasCustomizations = !!customizations || !!taboo
     // the translated text goes over the picture (CardTextOverlay) when the card's layout is known, otherwise beside it
     const showingBack = !!card && urls[0] === cardImageUrls(card, 'back')[0]
     const textBox = texts ? textBoxFor(card, showingBack ? 'back' : 'front') : null
@@ -334,7 +377,7 @@ function PreviewContents() {
     const mainRatio = card && card.type_code === 'investigator' ? LANDSCAPE_RATIO : CARD_RATIO
 
     if (pinned) {
-        return <PinnedPreview urls={urls} card={card} bonded={bonded} customizations={customizations} texts={texts} textInPanel={hasText}
+        return <PinnedPreview urls={urls} card={card} bonded={bonded} customizations={customizations} taboo={taboo} texts={texts} textInPanel={hasText}
             mainRatio={mainRatio} side={showingBack ? 'back' : 'front'} />
     }
 
@@ -415,7 +458,7 @@ function PreviewContents() {
             <PreviewPicture urls={urls} card={card} side={showingBack ? 'back' : 'front'} />
             {withText ? <TextPanel name={cardName(card)} subname={cardSubname(card)} texts={texts} /> : null}
             {withBonded && hasBonded ? <BondedCards cards={bonded} layout={bondedLayoutNow} /> : null}
-            {withCustomizations ? <CustomizationsPanel text={customizations} /> : null}
+            {withCustomizations ? <SidePanels taboo={taboo} customizations={customizations} /> : null}
         </div>
     )
 

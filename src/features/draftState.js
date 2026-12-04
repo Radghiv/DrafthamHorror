@@ -15,7 +15,7 @@ export const restoreDraftState = createAction('draftState/restore')
 export const PREFERENCE_KEYS = [
     'animationSpeed', 'animateTogether', 'scrollToTop', 'cardsPerRow', 'bannedCards', 'collectionConfirmed', 'collectionOpen', 'setupStep', 'highlightCost',
     'imagesrc', 'imageanchor', 'imagecode', 'imagepinned', 'undoDepth', 'language',
-    'investigatorMode', 'investigatorDraftOptions', 'investigatorPool', 'investigatorDrafting'
+    'investigatorMode', 'investigatorDraftOptions', 'investigatorPool', 'investigatorDrafting', 'investigatorChosen'
 ]
 
 // The settings of a snapshot, without the preferences

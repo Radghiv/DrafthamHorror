@@ -12,11 +12,12 @@ const LABELS = {
     expansion: msg('Expansions'),
     return: msg('Return to Boxes'),
     promo: msg('Promos'),
-    printplay: msg('Print & Play')
+    printplay: msg('Print & Play'),
+    reward: msg('Campaign rewards')
 }
 
 // The collection at a glance: for each chapter, how much of each kind of product is selected ("Starter Decks 5/5"). Expansions are counted
-// by campaign or cycle, everything else by pack, and the core set as one set.
+// by campaign or cycle, everything else by pack, and the core set as one set; then the campaign rewards that were earned.
 function CollectionRecap() {
     const t = useT()
 

@@ -10,6 +10,19 @@ export function CheckIcon(props) {
     )
 }
 
+// a medal on a ribbon: the campaign rewards
+export function RewardIcon(props) {
+    const size = props.size || 18
+
+    return (
+        <svg width={size} height={size} viewBox="0 0 18 18" aria-hidden="true">
+            <path d="M6.2 2h5.6L10 7.2M8 7.2 6.2 2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+            <circle cx="9" cy="11.5" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+            <path d="m9 9.2.7 1.4 1.5.2-1.1 1 .3 1.5L9 12.6l-1.4.7.3-1.5-1.1-1 1.5-.2Z" fill="currentColor" />
+        </svg>
+    )
+}
+
 export function WarningIcon() {
     return (
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">

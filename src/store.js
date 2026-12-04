@@ -4,7 +4,7 @@ import settingsReducer from './features/settings/settingsSlice'
 import draftReducer from './features/draft/draftSlice'
 import dataReducer from './features/data/dataSlice'
 import collectionReducer, { COLLECTION_STORAGE_KEY } from './features/collection/collectionSlice'
-import { COLLECTION_CONFIRMED_KEY, BANNED_CARDS_KEY } from './features/settings/settingsSlice'
+import { COLLECTION_CONFIRMED_KEY, BANNED_CARDS_KEY, refreshInvestigatorTaboo } from './features/settings/settingsSlice'
 import { saveJSON } from './storage'
 import { saveDraft, draftSettings, getStartSnapshot } from './features/draftState'
 import { dropInvestigatorOutsideCollection } from './features/settings/investigatorActions'
@@ -28,6 +28,10 @@ const store = configureStore({
 let savedCollection = store.getState().collection
 let savedConfirmed = store.getState().settings.collectionConfirmed
 let savedBans = store.getState().settings.bannedCards
+
+// the taboo list in use, which can rewrite the deckbuilding of the investigator chosen
+let seenTaboo = store.getState().settings.selectedTaboo
+let seenTabooData = store.getState().data.tabooData
 
 // The draft in progress is saved too (a moment after the last change), so closing the page doesn't lose it. Setup screens never overwrite
 // it: only Discard (or leaving a complete draft through the logo) clears it, and starting another draft replaces it.
@@ -81,6 +85,13 @@ store.subscribe(() => {
 
         // an investigator chosen from the list that the new collection doesn't have is no longer chosen
         store.dispatch(dropInvestigatorOutsideCollection)
+    }
+    if (state.settings.selectedTaboo !== seenTaboo || state.data.tabooData !== seenTabooData) {
+        seenTaboo = state.settings.selectedTaboo
+        seenTabooData = state.data.tabooData
+
+        // Mandy Thompson's deck is 50 cards under the newer lists: the investigator chosen follows the list
+        store.dispatch(refreshInvestigatorTaboo)
     }
     if (state.settings.bannedCards !== savedBans) {
         savedBans = state.settings.bannedCards

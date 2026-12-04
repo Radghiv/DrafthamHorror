@@ -3,6 +3,14 @@ import { t } from '../i18n'
 // Lily Chen's deck requirement lists only her shared card; the four elemental versions of her signature asset are options to choose from
 const LILY_CHEN_VERSIONS = ['08011a', '08012a', '08013a', '08014a']
 
+// The size of the deck that the required cards go by (Occult Evidence): the one chosen when the investigator offers a choice, otherwise its own
+// (under the newer taboo lists Mandy Thompson's is 50). Not the deck size of the draft, which cards like Versatile make bigger.
+export function baseDeckSize(investigator, selectedDeckSize) {
+    if (!investigator || !investigator.deck_requirements) return selectedDeckSize
+
+    return investigator.deck_options.some(option => option.name === 'Deck Size') ? selectedDeckSize : investigator.deck_requirements.size
+}
+
 // The quantity of a required card in the deck. Occult Evidence depends on the size of the deck, Burden of Destiny is a single card.
 export function requiredQuantity(card, deckSize) {
     if (card.name === 'Occult Evidence') {
