@@ -5,7 +5,9 @@ import { useSelector, useDispatch, useStore } from 'react-redux'
 import { advanceDraft, updateUpgradeOption, changeIndex, hideDraftPoolCard, revealDraftPoolCard, revealDraftPoolCards, expandModifiers, minimizeModifiers, holdModifiers, selectDraftCard, changeDraftPoolProperty } from '../features/draft/draftSlice'
 
 import { draftCard, redrawDraftCard, finishUpgrade, skipUpgradeCards } from '../draft/DrawDraft'
-import DraftPhases from '../data/DraftPhases'
+import DraftPhases, { isUpgrade } from '../data/DraftPhases'
+import { upgradeChoices } from '../draft/Modifiers'
+import UpgradeChoiceDialog from './UpgradeChoiceDialog'
 import { isSealedDraft, sealedEntryId } from '../draft/Sealed'
 import { EMPTY_FILTERS, hasFilters, matchesFilters } from '../draft/SealedFilters'
 import SealedFilterBar from './SealedFilterBar'
@@ -173,8 +175,52 @@ function DraftPanel(props) {
         if (scrollToTop && window.scrollY > 0) window.scrollTo({ top: 0, behavior: speed === 0 ? 'auto' : 'smooth' })
     }
 
+    // A card with the name of one the deck has can upgrade a copy or come in as a new one, at different costs: before it is drafted the
+    // player is asked which (UpgradeChoiceDialog), unless the experience left allows only one way, which is then taken. The question is
+    // kept here, not in the store, so it is no part of the undo points or the saved draft.
+    const [upgradeQuestion, setUpgradeQuestion] = useState(null)
+
+    // (a question about a card that is no longer at its place, after an undo, is dropped)
+    const questionCard = upgradeQuestion && draftPool[upgradeQuestion.index] && sealedEntryId(draftPool[upgradeQuestion.index]) === upgradeQuestion.id
+        ? draftPool[upgradeQuestion.index] : null
+
+    function upgradeChoicesFor(index) {
+        const state = store.getState()
+        const xpLeft = isUpgrade(state.draft.phase) ? state.settings.draftXP - state.draft.progress : undefined
+
+        return upgradeChoices(state.draft.draftPool[index], state.draft.phase, state.draft.deckModifiers, xpLeft)
+    }
+
+    function chooseUpgrade(choice) {
+        const index = upgradeQuestion.index
+
+        setUpgradeQuestion(null)
+
+        if (!questionCard) return
+
+        draftCardWithIndex({ index: index, upgradeOption: choice })
+    }
+
     function draftCardWithIndex(props) {
         const { index } = props
+        let { upgradeOption } = props
+
+        if (upgradeOption === undefined && draftPool[index]) {
+            const choices = upgradeChoicesFor(index)
+
+            if (choices.length > 1) {
+                doCardOverlay(null)
+                setUpgradeQuestion({ index: index, id: sealedEntryId(draftPool[index]), choices: choices })
+
+                return
+            }
+
+            if (choices.length === 1) upgradeOption = choices[0].index
+        }
+
+        if (upgradeOption !== undefined && draftPool[index] && Number(draftPool[index].selectedUpgrade) !== upgradeOption) {
+            dispatch(updateUpgradeOption(index, upgradeOption))
+        }
 
         // the card turns into its row of the Draft List: the copy is made before the pool is replaced, and lands on the
         // row once the list has re-rendered
@@ -341,6 +387,8 @@ function DraftPanel(props) {
             const tag = event.target.tagName
             const hasSelection = selectedDraftCard !== null && selectedDraftCard !== undefined
 
+            // (the question about an upgrade has its own keys)
+            if (questionCard) return
             if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
 
             if (event.key === 'Escape' && hasSelection) {
@@ -837,6 +885,8 @@ function DraftPanel(props) {
             </div>
             {phone ? <Presence visible={Boolean(phoneConfirm)} exit={220}>{phoneConfirm}</Presence> : confirmBar}
             {sheetContents}
+            <UpgradeChoiceDialog open={questionCard !== null} card={questionCard} choices={upgradeQuestion ? upgradeQuestion.choices : []}
+                selected={questionCard ? Number(questionCard.selectedUpgrade) : -1} onChoose={chooseUpgrade} onClose={() => setUpgradeQuestion(null)} />
             <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
         </>
     )

@@ -6,7 +6,7 @@ import { addToBuildXPList, changePhase, addLevel0, draftVersatile, draftLevel0, 
     calculateNeededExileCheckboxes, updateDeckRequirements } from '../features/draft/draftSlice'
 
 import FilterCards from '../data/CardFilter'
-import { addModifiers, updateDraftModifiers, availableUpgrades, fillCardModifiers } from './Modifiers'
+import { addModifiers, updateDraftModifiers, availableUpgrades, fillCardModifiers, withUpgradeOption } from './Modifiers'
 import { isSealedDraft, isSealedBuild, isSealedXpPhase, sealedExtraFor, sealedPoolSizeFor, sealedMaxCopies, sealedCardRemovable, sealedEntryId, compareSealedCards } from './Sealed'
 import DraftPhases, { isUpgrade, isLevel0Build, isLevel0Upgrade } from '../data/DraftPhases'
 import ResearchLogs from '../data/ResearchLogs'
@@ -531,17 +531,8 @@ function repricedPoolCard(card, source, state, remaining) {
     const chosen = before && before.options[card.selectedUpgrade]
     const index = chosen && now ? now.options.findIndex(option => option.text === chosen.text) : -1
 
-    if (index >= 0 && index !== fresh.selectedUpgrade) {
-        // the same as when the player changes the upgrade (updateUpgradeOption)
-        const isUpgradeChoice = now.options[index].text !== 'None'
-        const modifiers = fresh.cardModifiers
-            .filter(item => item.upgrade === undefined || item.upgrade === isUpgradeChoice)
-            .concat(state.draft.deckModifiers.filter(item => item.upgrade !== undefined && item.upgrade === isUpgradeChoice))
-
-        fresh.selectedUpgrade = index
-        fresh.cardModifiers = modifiers
-        fresh.xpcost = costWithModifiers(fresh, modifiers, index)
-    }
+    // the same as when the player changes the upgrade (updateUpgradeOption)
+    if (index >= 0 && index !== fresh.selectedUpgrade) return withUpgradeOption(fresh, index, state.draft.phase, state.draft.deckModifiers)
 
     return fresh
 }

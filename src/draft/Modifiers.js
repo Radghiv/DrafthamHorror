@@ -323,6 +323,38 @@ export function fillCardModifiers(card, phase, deckModifiers, upgrade) {
     return cardModifiers
 }
 
+// A card of the pool with another of its upgrade options chosen (an index of its UpgradeOptions). An upgrade and a copy added at full cost
+// don't take the same discounts of the deck (Arcane Research only on an upgrade, Down the Rabbit Hole's +1 only on a new card), so the
+// modifiers are worked out again from the deck, as when the card was dealt.
+export function withUpgradeOption(card, value, phase, deckModifiers) {
+    const upgrade = (card.cardModifiers || []).find(item => item.name === 'UpgradeOptions')
+    const index = Number(value)
+
+    if (!upgrade || !upgrade.options[index]) return card
+
+    const isUpgradeChoice = upgrade.options[index].text !== 'None'
+    const chosen = { ...card, selectedUpgrade: index }
+
+    chosen.cardModifiers = card.cardModifiers
+        .filter(item => item.name === 'Taboo' || item.name === 'UpgradeOptions')
+        .concat(fillCardModifiers(chosen, phase, deckModifiers, isUpgradeChoice))
+    chosen.xpcost = costWithModifiers(chosen, chosen.cardModifiers, index)
+
+    return chosen
+}
+
+// The ways a card of the pool can enter the deck when the deck already has a card of that name (a new copy at full cost, an upgrade of one of
+// the copies, keeping the original), each with its cost, leaving out those that cost more than the experience left (xpLeft; undefined: no limit)
+export function upgradeChoices(card, phase, deckModifiers, xpLeft) {
+    const upgrade = card && (card.cardModifiers || []).find(item => item.name === 'UpgradeOptions')
+
+    if (!upgrade) return []
+
+    return upgrade.options
+        .map((option, index) => ({ option: option, index: index, cost: withUpgradeOption(card, index, phase, deckModifiers).xpcost }))
+        .filter(choice => xpLeft === undefined || choice.cost <= xpLeft)
+}
+
 export function availableUpgrades(card, mergedList, deckModifiers, maxCost, forceUpgrade, investigator, parallel) {
     let minimumCost = 1000
     let defaultLevel = -1
@@ -354,7 +386,8 @@ export function availableUpgrades(card, mergedList, deckModifiers, maxCost, forc
     
     const keepOriginal = canKeepOriginal(card, investigator, parallel)
 
-    if (existingCards.length > 0 && keepOriginal) {
+    // (only when there is a lower level to keep: next to a copy of the same level it would just be a new copy)
+    if (upgradeCards.length > 0 && keepOriginal) {
         upgradeOptions.unshift( { text: 'Keep original at full cost', label: msg('Keep original at full cost'), modifier: 0, keep: true })
     }
 

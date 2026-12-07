@@ -3538,6 +3538,44 @@ a {
     gap: 10px;
 }
 
+/* upgrade a copy or add a new one (UpgradeChoiceDialog): one wide button per way, with its cost on the right */
+.upgrade-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 0 16px;
+}
+.btn.upgrade-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 52px;
+    padding: 8px 14px;
+    text-align: left;
+    white-space: normal;
+}
+.upgrade-choice-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.upgrade-choice-label {
+    font-weight: 600;
+}
+.upgrade-choice-note {
+    font-size: 12px;
+    font-weight: 400;
+    opacity: 0.8;
+}
+.upgrade-choice-cost {
+    flex: none;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
 /* the typewriter font of the Arkham themes has taller letters: give lines of text more room so they never touch */
 :root[data-theme="arkham"] .App,
 :root[data-theme="innsmouth"] .App {

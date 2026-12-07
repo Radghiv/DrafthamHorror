@@ -6,7 +6,7 @@ import { restoreDraftState } from '../draftState'
 
 import { extraDeckRequirements } from '../../data/CardFilter'
 import { costWithModifiers, fillDraft, isCardLegalBurnOption } from '../../draft/DrawDraft'
-import { initDeckModifiers, addDeckModifier } from '../../draft/Modifiers'
+import { initDeckModifiers, addDeckModifier, withUpgradeOption } from '../../draft/Modifiers'
 import DraftPhases, { isLevel0Build, isLevel0Upgrade, isUpgrade } from '../../data/DraftPhases'
 
 const initialState = {
@@ -859,12 +859,13 @@ function calculateNeededExileCheckboxes(exileCode, exileSelection, deckList, bur
 function updateUpgradeOption(index, value) {
     return function updateUpgradeOptionThunk(dispatch, getState) {
         const state = getState()
+        const card = state.draft.draftPool[index]
 
-        const isUpgrade = (state.draft.draftPool[index].cardModifiers.filter(item => item.name === 'UpgradeOptions')[0].options[value].text !== 'None')
-        var updatedModifiers = state.draft.draftPool[index].cardModifiers.filter(item => item.upgrade === undefined || item.upgrade === isUpgrade)
-        const newModifiers = updatedModifiers.concat(state.draft.deckModifiers.filter(item => item.upgrade !== undefined && item.upgrade === isUpgrade))
+        if (!card) return
 
-        dispatch(changeUpgradeOption({ index: index, value: value, modifiers: newModifiers }))
+        const chosen = withUpgradeOption(card, value, state.draft.phase, state.draft.deckModifiers)
+
+        dispatch(changeUpgradeOption({ index: index, value: chosen.selectedUpgrade, modifiers: chosen.cardModifiers }))
     }
 }
 
