@@ -79,9 +79,23 @@ export function sealedEntryId(card) {
 // pick is undone
 const FIXED_PICKS = ['Underworld Support', 'On Your Own', 'Shrewd Analysis', 'Collector']
 
-// Whether a card of the Draft List can be put back in the pool
-export function sealedCardRemovable(card) {
-    return !FIXED_PICKS.includes(card.name) && !ResearchLogs[card.name]
+// The cards that make the deck bigger, and by how much (removeSealedCard takes it back)
+const DECK_GROWTH = { 'Forced Learning': 15, 'Ancestral Knowledge': 5, 'Versatile': 5, 'Underworld Market': 10 }
+
+// Whether a card of the Draft List can be put back in the pool. With deck ({ size, picked }: the deck size and the cards picked so far), a card
+// that made the deck bigger stays once the deck has more cards than it would hold without it.
+export function sealedCardRemovable(card, deck) {
+    if (FIXED_PICKS.includes(card.name) || ResearchLogs[card.name]) return false
+
+    const growth = DECK_GROWTH[card.name]
+
+    if (growth && deck) {
+        const pickedAfter = deck.picked - (card.permanent ? 0 : 1)
+
+        if (pickedAfter > deck.size - growth) return false
+    }
+
+    return true
 }
 
 const CLASS_ORDER = ['guardian', 'seeker', 'rogue', 'mystic', 'survivor', 'neutral']

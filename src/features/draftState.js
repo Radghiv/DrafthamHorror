@@ -130,7 +130,16 @@ export const SAVED_DRAFT_KEY = 'draftham.savedDraft'
 // bumped when the shape of the state changes, so an old save is ignored instead of breaking the app
 const SAVED_DRAFT_VERSION = 2
 
-export function saveDraft(state, label, start) {
+// how many times the save was cleared: a save scheduled before it was cleared (the autosave waits a moment) must not bring it back
+let clears = 0
+
+export function savedDraftClears() {
+    return clears
+}
+
+export function saveDraft(state, label, start, clearsWhenScheduled) {
+    if (clearsWhenScheduled !== undefined && clearsWhenScheduled !== clears) return
+
     saveJSON(SAVED_DRAFT_KEY, { version: SAVED_DRAFT_VERSION, savedAt: Date.now(), label: label, snapshot: takeSnapshot(state), start: start || null })
 }
 
@@ -143,5 +152,6 @@ export function loadSavedDraft() {
 }
 
 export function clearSavedDraft() {
+    clears += 1
     removeJSON(SAVED_DRAFT_KEY)
 }

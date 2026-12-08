@@ -3,6 +3,7 @@ import { startInvestigatorDraft } from './settings/investigatorActions'
 import { restoreDraftState, getStartSnapshot, leaveDraft, takeLeftDraft, undoSize } from './draftState'
 import { rememberUndoPoint } from './draftHistory'
 import { fillDraft } from '../draft/DrawDraft'
+import { selectDraftCard } from './draft/draftSlice'
 import { newSeed, seedRandom, setRandomState } from '../random'
 
 // Starts the draft over with the same setup: back to the moment before the first pick, with new cards dealt from a new seed. Undo
@@ -10,19 +11,22 @@ import { newSeed, seedRandom, setRandomState } from '../random'
 export function restartDraft(dispatch, getState) {
     const seed = newSeed()
 
-    seedRandom(seed)
-
     if (getState().settings.investigatorDrafting) {
+        seedRandom(seed)
         dispatch(changeSeed(seed))
         dispatch(startInvestigatorDraft)
 
         return
     }
 
-    // also records the start of the draft when nothing has been picked yet
+    // also records the start of the draft when nothing has been picked yet (with the random sequence where the draft is, so Undo goes on
+    // with it: the new seed only starts after)
     dispatch(rememberUndoPoint)
 
+    seedRandom(seed)
     dispatch(restoreDraftState({ ...getStartSnapshot(), resumed: false }))
+    // (the start was saved as the first pick was made: with the card picked selected, which in the new deal is another card)
+    dispatch(selectDraftCard(null))
     dispatch(changeSeed(seed))
     if (getState().settings.drafting) dispatch(fillDraft())
 }
@@ -32,8 +36,9 @@ export function restartDraft(dispatch, getState) {
 export function backToInvestigatorDraft(dispatch, getState) {
     const seed = newSeed()
 
-    seedRandom(seed)
+    // (the draft put aside keeps its own place in the random sequence)
     leaveDraft(getState())
+    seedRandom(seed)
     dispatch(reset())
     dispatch(changeSeed(seed))
     dispatch(startInvestigatorDraft)

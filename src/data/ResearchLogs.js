@@ -7,7 +7,8 @@ const ResearchLogs = {
     "Archive of Conduits": "You have identified the gateway",
     "Forbidden Tome": "You have translated the tome",
     "Ravenous Myconid": "You have classified a new species",
-    "Dial of Ancients": "You have calculated the day of reckoning"
+    "Dial of Ancients": "You have calculated the day of reckoning",
+    "Scroll of the Pharaohs": "You have unearthed the secrets of the Pharaohs"
 }
 
 export default ResearchLogs

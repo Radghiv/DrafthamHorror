@@ -670,7 +670,7 @@ export function removeSealedCard(key) {
 
         const card = state.draft.cardList.find(item => item.key === key)
 
-        if (!card || !sealedCardRemovable(card)) return false
+        if (!card || !sealedCardRemovable(card, { size: state.settings.deckSize, picked: state.draft.progress })) return false
 
         dispatch(rememberUndoPoint)
 
@@ -689,7 +689,11 @@ export function removeSealedCard(key) {
             dispatch(removeLevel0('Underworld Market', 10))
         }
         else if (card.name === 'In the Thick of It') dispatch(removeFromBuildXPList('In the Thick of It'))
-        else if (card.name === 'Ascetic') dispatch(removeFromBuildXPList('Ascentic'))
+        // (a draft saved before the name was corrected has the entry as 'Ascentic')
+        else if (card.name === 'Ascetic') {
+            const buildXPList = state.draft.buildXPList || []
+            dispatch(removeFromBuildXPList(buildXPList.some(item => item.name === 'Ascetic') ? 'Ascetic' : 'Ascentic'))
+        }
 
         dispatch(removeFromCardList({ key: key, count: 1 }))
 
@@ -714,7 +718,17 @@ export function removeSealedCard(key) {
             if (index >= 0) dispatch(setSealedTaken(taken.filter((id, position) => position !== index)))
         }
 
+        // the card that is selected (by its place in the pool) stays selected where it is now: the card put back moves the others
+        const selected = state.draft.selectedDraftCard
+        const selectedCard = selected !== null && selected !== undefined ? state.draft.draftPool[selected] : undefined
+
         trimSealedPool(dispatch, getState)
+
+        if (selectedCard) {
+            const place = getState().draft.draftPool.findIndex(item => sealedEntryId(item) === sealedEntryId(selectedCard))
+
+            dispatch(selectDraftCard(place >= 0 ? place : null))
+        }
 
         return true
     }
@@ -843,7 +857,7 @@ function DraftCard(dispatch, getState, card, filteredData, draftTarget) {
         dispatch(addLevel0('Underworld Market', 10))
     }
     if (card.name === 'Ascetic') {
-        dispatch(addToBuildXPList({ name:'Ascentic', value: 10 }))
+        dispatch(addToBuildXPList({ name:'Ascetic', value: 10 }))
     }
 
     let addCount = 1
@@ -865,6 +879,9 @@ function DraftCard(dispatch, getState, card, filteredData, draftTarget) {
     }
 
     if (addCount > card.deck_limit) addCount = card.deck_limit
+
+    // with Underworld Support the deck has one copy of each card, a myriad card too
+    if (mergedList.some(item => item.name === 'Underworld Support')) addCount = 1
 
     // a level 0 card replacing removed ones can't bring more copies than there are cards left to replace (a myriad card would
     // otherwise add its copies, and only afterwards be counted as fewer)
@@ -901,7 +918,9 @@ function DraftCard(dispatch, getState, card, filteredData, draftTarget) {
 
         if (!upgradeModifier.keep) {
             const upgradedCards = state.draft.mergedList.filter(uCard => uCard.name === card.name && uCard.xp === upgradeModifier.level)
-            if (upgradedCards) dispatch(addToRemovedList({ card: upgradedCards[0], count: removeCount }))
+
+            // (a myriad card upgrades all its copies at once)
+            if (upgradedCards.length > 0) dispatch(addToRemovedList({ card: upgradedCards[0], count: card.myriad ? upgradedCards[0].count : removeCount }))
         }
     }
 
@@ -1104,12 +1123,16 @@ export function costBase(card) {
     return cost
 }
 
+// Whether a card is Exceptional (its experience cost doubled) with the taboo list chosen, which can make a card Exceptional or take it away
+export function isExceptional(card) {
+    return card.tabooexceptional !== undefined && card.tabooexceptional !== null ? Boolean(card.tabooexceptional) : Boolean(card.exceptional)
+}
+
 export function costWithTaboo(card) {
     var cost = card.xp
 
     if (card.tabooxp) cost += card.tabooxp
-    if (card.exceptional) cost *= 2
-    else if (card.tabooexceptional) cost *= 2
+    if (isExceptional(card)) cost *= 2
 
     return cost
 }
@@ -1119,8 +1142,7 @@ export function costWithModifiers(card, modifiers, upgradeIndex) {
     const cardCode = card.code ? card.code : card.key
 
     if (card.tabooxp) cost += card.tabooxp
-    if (card.exceptional) cost *= 2
-    else if (card.tabooexceptional) cost *= 2
+    if (isExceptional(card)) cost *= 2
 
     if (modifiers) {
         let isUpgrade = false
@@ -1133,6 +1155,8 @@ export function costWithModifiers(card, modifiers, upgradeIndex) {
             if (isCardUpgrade(modifiers, upgradeIndex)) {
                 isUpgrade = true
                 cost += upgradeOptions.modifier
+                // (a taboo list can make the old version cost more than the new one)
+                if (cost < 0) cost = 0
             }
         }
 
@@ -1279,12 +1303,9 @@ export function calculateDraftTarget(props) {
 export function calculateModifiedCost(card, phase, deckModifiers, mergedList, maxCost, investigator, parallel) {
     var newModifiers = []
 
-    // taboo
-    var xpDiff = card.tabooxp
-    if (card.tabooexceptional) {
-        if (card.tabooxp) xpDiff = card.tabooxp + (card.xp + card.tabooxp)
-    }
-    if (xpDiff && xpDiff !== 0) newModifiers.push({ name: 'Taboo', value: xpDiff })
+    // taboo (what the list adds to the cost, or takes from it)
+    var xpDiff = costWithTaboo(card) - costBase(card)
+    if (xpDiff && xpDiff !== 0) newModifiers.push({ name: 'Taboo', modifier: xpDiff })
 
     // Research cards must be upgraded
     const forceUpgrade = (Object.keys(ResearchLogs).indexOf(card.name) >= 0 && card.subname !== 'Untranslated' && card.subname !== 'Unidentified')

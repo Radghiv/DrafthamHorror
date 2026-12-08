@@ -29,6 +29,11 @@ function CardListPanel(props) {
     // in a sealed draft of a new deck the cards of the Draft List can be put back in the pool
     const removable = !props.deck && !props.removed && drafting && isSealedBuild(deckbuilding, draftPhase)
 
+    // (a card that made the deck bigger can't leave a deck that has more cards than it would hold without it)
+    const deckSize = useSelector(state => state.settings.deckSize)
+    const picked = useSelector(state => state.draft.progress)
+    const sealedDeck = { size: deckSize, picked: picked }
+
     // rows of the cost curve column being hovered stand out
     function rowClass(item) {
         return 'cardlist-item' + (highlightCost !== null && costBin(item) === highlightCost ? ' highlighted' : '')
@@ -150,7 +155,7 @@ function CardListPanel(props) {
         const place = fresh[item.key]
         const entering = place !== undefined
 
-        return <p className={rowClass(item) + (entering ? ' row-enter' : '') + (removable && sealedCardRemovable(item) ? ' is-removable' : '')} style={entering ? { '--row': Math.min(place, 14) } : undefined} id={item.key} onPointerEnter={onEnterCard} onPointerLeave={onLeaveCard} onClick={onTapCard} key={item.key || index}><span className="cardlist-name">{cardName(item)}{levelStr}{countStr}</span><CardLinkButton card={item} size="small" />{removable && sealedCardRemovable(item) ?
+        return <p className={rowClass(item) + (entering ? ' row-enter' : '') + (removable && sealedCardRemovable(item, sealedDeck) ? ' is-removable' : '')} style={entering ? { '--row': Math.min(place, 14) } : undefined} id={item.key} onPointerEnter={onEnterCard} onPointerLeave={onLeaveCard} onClick={onTapCard} key={item.key || index}><span className="cardlist-name">{cardName(item)}{levelStr}{countStr}</span><CardLinkButton card={item} size="small" />{removable && sealedCardRemovable(item, sealedDeck) ?
             <button type="button" className="cardlist-remove" aria-label={t('Remove {name}', { name: cardName(item) })} title={t('Remove {name}', { name: cardName(item) })} onClick={event => removeCard(event, item)}>
                 <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
             </button> : null}</p>

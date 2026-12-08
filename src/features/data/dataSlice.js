@@ -466,6 +466,24 @@ function applyDeck(dispatch, getState, res, loadCards) {
         }
     }
 
+    // the other choices of the deck's creation, under the id of the deck option that asks for them (as ExportArkhamBuild writes them): the two
+    // classes of Charlie Kane and Parallel Lola, and the trait of Marion Tavares and Parallel Wendy (whose "both" makes the deck bigger)
+    const CLASS_CHOICE_SETTINGS = { faction_1: 'ClassChoice1', faction_2: 'ClassChoice2' }
+
+    investigatorData.deck_options.forEach(option => {
+        if (option.name === 'Class Choice' && CLASS_CHOICE_SETTINGS[option.id] && option.faction_select && option.faction_select.includes(meta[option.id])) {
+            dispatch(changeSetting(CLASS_CHOICE_SETTINGS[option.id], meta[option.id]))
+        }
+        else if (option.name === 'Trait Choice' && option.option_select) {
+            const selected = option.option_select.find(item => item.id === meta[option.id || 'option_selected'])
+
+            if (selected) {
+                dispatch(changeSetting('TraitChoice', selected.name))
+                if (selected.size) deckSize += selected.size
+            }
+        }
+    })
+
     // only the investigator and how it was built are wanted (the deck is not being upgraded)
     if (!loadCards) {
         dispatch(changeDeckFetchError(false))
@@ -484,10 +502,11 @@ function applyDeck(dispatch, getState, res, loadCards) {
     const underworldCount = countByName('Underworld Support')
     const forcedCount = countByName('Forced Learning')
     const collectorCount = countByName(COLLECTOR)
+    const marketCount = countByName('Underworld Market')
 
     dispatch(changeLevel0('Exile', 0, false))
     dispatch(changeLevel0('Adaptable', adaptableCount, false))
-    deckSize += (versatileCount * 5) + (knowledgeCount * 5) - (underworldCount * 5) + (forcedCount * 15) + (collectorCount * COLLECTOR_DECK_SIZE)
+    deckSize += (versatileCount * 5) + (knowledgeCount * 5) - (underworldCount * 5) + (forcedCount * 15) + (collectorCount * COLLECTOR_DECK_SIZE) + (marketCount * 10)
 
     const burnableCards = newDeckList.filter(card => {
         return !(card.permanent || card.subtype_code || card.signature || card.exile || (card.name === 'Burn After Reading' && card.count === 1))
@@ -588,9 +607,10 @@ export function mergeTabooData(cData, tData, selectedTaboo) {
             if (tabooEntry) {
                 tabooEntry.forEach(taboo => {
                     if (taboo.xp !== undefined) item.tabooxp = taboo.xp
-                    if (taboo.exceptional !== undefined && taboo.exceptional) {
-                        item.tabooexceptional = true
-                        item.taboodecklimit = 1
+                    // (a list can also take Exceptional away: false)
+                    if (taboo.exceptional !== undefined && taboo.exceptional !== null) {
+                        item.tabooexceptional = Boolean(taboo.exceptional)
+                        if (taboo.exceptional) item.taboodecklimit = 1
                     }
                     if (taboo.deck_limit !== undefined) {
                         item.taboodecklimit = taboo.deck_limit

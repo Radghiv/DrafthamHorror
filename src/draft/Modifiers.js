@@ -1,24 +1,26 @@
 import { setDeckModifiers, changeLimit } from '../features/draft/draftSlice'
 
-import { costWithModifiers, draftCardFromDBData, costBase, canKeepOriginal } from './DrawDraft'
+import { costWithModifiers, draftCardFromDBData, costBase, costWithTaboo, canKeepOriginal } from './DrawDraft'
 import DraftPhases, { isUpgrade, isLevel0Upgrade } from '../data/DraftPhases'
 import ResearchLogs from '../data/ResearchLogs'
 import { msg } from '../i18n'
 
-export function initDeckModifiers() {
+// The modifiers of the cards of a loaded deck. They are made once, when the first phase of the draft starts: with phase (UpgradePhase), the
+// discounts of an upgrade are made even if the level 0 replacements come first, which have none of their own
+export function initDeckModifiers(phase) {
     return function initDeckModifiersThunk(dispatch, getState) {
         const state = getState()
 
         state.draft.deckList.forEach(item => {
-            addDeckModifier(item, dispatch, getState)
+            addDeckModifier(item, dispatch, getState, undefined, phase)
         })
     }
 }
 
-export function addDeckModifier(card, dispatch, getState, count) {
+export function addDeckModifier(card, dispatch, getState, count, phaseOverride) {
     const state = getState()
     var modifierList = [ ...state.draft.deckModifiers ]
-    const phase = state.draft.phase
+    const phase = phaseOverride !== undefined ? phaseOverride : state.draft.phase
     var updated = false
 
     const existingModifiers = modifierList.filter(item => item.name === card.name)
@@ -127,7 +129,8 @@ export function addDeckModifier(card, dispatch, getState, count) {
             newModifierList.push(newModifier)
         }
         else {
-            newModifierList.push({ name: 'Pelt Shipment', limit: 1, modifier: modifier })
+            // ("the next new card you purchase": not an upgrade)
+            newModifierList.push({ name: 'Pelt Shipment', upgrade: false, limit: 1, modifier: modifier })
         }
 
         updated = true
@@ -168,8 +171,9 @@ export function addDeckModifier(card, dispatch, getState, count) {
             }
         }
         else {
-            // remove from researchlist
-            if (researchModifier.researchNames[card.name]) {
+            // remove from researchlist (a deck loaded with a card already researched may have no research going on: nothing to remove; the
+            // cards of a loaded deck come without a count of their own, the copies in the deck are meant)
+            if (researchModifier && researchModifier.researchNames[card.name]) {
                 let existingResearch = researchModifier.researchNames[card.name]
                 if (existingResearch) {
                     // remove the old one
@@ -177,8 +181,8 @@ export function addDeckModifier(card, dispatch, getState, count) {
 
                     let newModifier = cloneModifier(researchModifier)
                     let newResearch = { ...newModifier.researchNames }
-    
-                    newResearch[card.name] -= count
+
+                    newResearch[card.name] -= count !== undefined ? count : card.count
 
                     newModifier.researchNames = newResearch
                     newModifierList.push(newModifier)
@@ -202,12 +206,8 @@ export function addDeckModifier(card, dispatch, getState, count) {
 export function addModifiers(card, phase, deckModifiers, mergedList, maxCost, investigator, parallel) {
     var newModifiers = []
 
-    // taboo
-    var xpDiff = card.tabooxp ? card.tabooxp : 0
-    if (card.tabooexceptional) {
-        if (card.tabooxp) xpDiff = card.tabooxp + (card.xp + card.tabooxp)
-        else xpDiff = card.xp
-    }
+    // taboo (what the list adds to the cost, or takes from it)
+    var xpDiff = costWithTaboo(card) - costBase(card)
     if (xpDiff && xpDiff !== 0) newModifiers.push({ name: 'Taboo', modifier: xpDiff })
 
     // Research cards must be upgraded
@@ -228,21 +228,24 @@ export function addModifiers(card, phase, deckModifiers, mergedList, maxCost, in
     return newCard
 }
 
+// A discount of the deck that can be used a limited number of times is used up only by a card it made cheaper: the card's own modifiers are
+// the ones that applied to it (fillCardModifiers tested the trait, the upgrade and what is left of the limit)
 export function updateDraftModifiers(card, deckModifiers, dispatch) {
-    if (card.xpcost < card.xp + card.xptaboo) {
-        deckModifiers.forEach(item => {
-            if (item.limit !== undefined) {
-                if (item.name === 'D\u00e9j\u00e0 Vu') {
-                    const dejavuDiscount = calculateDiscount(card, card.cardModifiers, 'D\u00e9j\u00e0 Vu')
+    const cardModifiers = card.cardModifiers || []
+    const used = name => cardModifiers.some(item => item.name === name && item.limit !== undefined && item.modifier < 0)
 
-                    dispatch(changeLimit({ name: item.name, limit: item.limit + dejavuDiscount, dejavu: card.key }))
-                }
-                else {
-                    dispatch(changeLimit({ name: item.name, limit: item.limit - 1 }))
-                }
-            }
-        })
-    }
+    deckModifiers.forEach(item => {
+        if (item.limit === undefined || !used(item.name)) return
+
+        if (item.name === 'D\u00e9j\u00e0 Vu') {
+            const dejavuDiscount = calculateDiscount(card, cardModifiers, 'D\u00e9j\u00e0 Vu')
+
+            if (dejavuDiscount < 0) dispatch(changeLimit({ name: item.name, limit: item.limit + dejavuDiscount, dejavu: card.key }))
+        }
+        else {
+            dispatch(changeLimit({ name: item.name, limit: item.limit - 1 }))
+        }
+    })
 }
 
 function testModifier(card, modifier, isUpgrade) {
@@ -363,13 +366,15 @@ export function availableUpgrades(card, mergedList, deckModifiers, maxCost, forc
     const underworldSupport = mergedList.reduce( (acc, a) => a.name === 'Underworld Support' ? acc + 1 : acc, 0)
 
     // all upgrades
-    const existingCards = mergedList.filter( item => item.name === card.name ).sort((a, b) => (a.xp > b.xp))
+    const existingCards = mergedList.filter( item => item.name === card.name ).sort((a, b) => a.xp - b.xp)
     const upgradeCards = existingCards.filter( item => card.xp - item.xp > 0 )
     const upgradeOptions = upgradeCards.map( (item, index) => {
-        // avoids -0
-        const modifier = item.xp === 0 ? 0 : (item.exceptional ? -2 * item.xp : -1 * item.xp)
+        // an upgrade pays the difference between the costs of the two versions, both with the taboo list (a chained Scavenging (0) costs 2 and
+        // the chained Scavenging (2) 4, so the upgrade costs 2). Avoids -0
+        const oldCost = costWithTaboo(item)
+        const modifier = oldCost === 0 ? 0 : -oldCost
 
-        let cost = costBase(card) + modifier
+        let cost = Math.max(0, costWithTaboo(card) + modifier)
         for (let i = 0; i < deckModifiers.length; i++) {
             if (testModifier(card, deckModifiers[i], true)) cost += deckModifiers[i].modifier
         }
@@ -387,17 +392,18 @@ export function availableUpgrades(card, mergedList, deckModifiers, maxCost, forc
     const keepOriginal = canKeepOriginal(card, investigator, parallel)
 
     // (only when there is a lower level to keep: next to a copy of the same level it would just be a new copy)
-    if (upgradeCards.length > 0 && keepOriginal) {
+    // (a card that can only upgrade, its limited deck option being full, can't come as a new copy, nor keep the original)
+    if (upgradeCards.length > 0 && keepOriginal && !card.upgradeOnly) {
         upgradeOptions.unshift( { text: 'Keep original at full cost', label: msg('Keep original at full cost'), modifier: 0, keep: true })
     }
 
     const count = existingCards.reduce((acc, a) => acc + a.count, 0)
 
-    if (count < card.deck_limit && card.xp <= maxCost && !forceUpgrade && !underworldSupport) {
+    if (count < card.deck_limit && card.xp <= maxCost && !forceUpgrade && !underworldSupport && !card.upgradeOnly) {
         upgradeOptions.unshift( { text: 'None', label: msg('None'), modifier: 0 })
 
         if (defaultLevel <= 0) {
-            let cost = costBase(card)
+            let cost = costWithTaboo(card)
             for (let i = 0; i < deckModifiers.length; i++) {
                 if (testModifier(card, deckModifiers[i], false)) cost += deckModifiers[i].modifier
             }
@@ -435,8 +441,8 @@ export function calculateDiscount(card, cardModifiers, modifierName) {
 
     var targetModifier = null
 
-    var cost = card.xp
-    if (card.xptaboo) cost += card.xptaboo
+    // (with the taboo list, as the upgrade options count the old version)
+    var cost = costWithTaboo(card)
 
     const otherDiscount = cardModifiers.reduce((acc, a) => {
         if (a.name === 'UpgradeOptions') {

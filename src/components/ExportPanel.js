@@ -109,14 +109,15 @@ function SettingsExport(props) {
             weaknessCount += weaknessCards[i].quantity
         }
 
+        // each weakness comes up as often as it has copies: the roll falls in the range of one of them
         var weaknessRoll = Math.floor(Math.random()*weaknessCount)
 
         for (let i = 0; i < weaknessCards.length; i++) {
-            if (weaknessRoll <= 0) {
+            if (weaknessRoll < weaknessCards[i].quantity) {
                 changeBasicWeakness([weaknessCards[i].name, weaknessCards[i].code])
                 break
             }
-            
+
             weaknessRoll -= weaknessCards[i].quantity
         }
     }

@@ -5,7 +5,7 @@ import { mergeTaboo } from '../data/dataSlice'
 import { restoreDraftState } from '../draftState'
 
 import { extraDeckRequirements } from '../../data/CardFilter'
-import { costWithModifiers, fillDraft, isCardLegalBurnOption } from '../../draft/DrawDraft'
+import { costWithModifiers, costWithTaboo, costBase, fillDraft, isCardLegalBurnOption } from '../../draft/DrawDraft'
 import { initDeckModifiers, addDeckModifier, withUpgradeOption } from '../../draft/Modifiers'
 import DraftPhases, { isLevel0Build, isLevel0Upgrade, isUpgrade } from '../../data/DraftPhases'
 
@@ -46,7 +46,8 @@ const initialState = {
         { name: 'Requirement (Deck size)', count: 0, drafted: 0 },
         { name: 'Requirement (Class)', count: 0, drafted: 0 },
         { name: 'Requirement (Skills)', count: 0, drafted: 0 },
-        { name: 'Requirement (Insights)', count: 0, drafted: 0 }
+        { name: 'Requirement (Insights)', count: 0, drafted: 0 },
+        { name: 'Requirement (Illicit)', count: 0, drafted: 0 }
     ],
     currentLevel0Name: '',
     level0Requirements: [
@@ -387,7 +388,15 @@ const draftSlice = createSlice({
             return { ...initialState }
         })
         // back to a moment of the draft (undo, or a draft saved earlier)
-        .addCase(restoreDraftState, (state, action) => action.payload.draft)
+        .addCase(restoreDraftState, (state, action) => {
+            const draft = action.payload.draft
+
+            // (a draft saved before a row was added to the level 0 cards gets it, so its requirement can ask for cards)
+            const missing = draft && Array.isArray(draft.level0Adds)
+                ? initialState.level0Adds.filter(row => !draft.level0Adds.some(item => item.name === row.name)) : []
+
+            return missing.length > 0 ? { ...draft, level0Adds: [...draft.level0Adds, ...missing.map(row => ({ ...row }))] } : draft
+        })
         .addCase(changeSetting, (state, action) => {
             if (action.payload.setting === 'ExileCheckbox') {
                 let inc = 1
@@ -549,6 +558,41 @@ function removeCardFromList(card, list, removeCount) {
     return list
 }
 
+// The experience an investigator begins the campaign with ("Bonus Experience: You begin the campaign with 5 additional experience" on the back
+// of Father Mateo, Kymani Jones, Parallel Roland...), read from the card; the names are for a card whose text says nothing
+export function bonusExperience(investigatorData, investigator, parallel) {
+    const text = investigatorData ? (investigatorData.back_text || '') + ' ' + (investigatorData.text || '') : ''
+    const match = text.match(/begin the campaign with (\d+) additional experience/i)
+
+    if (match) return parseInt(match[1], 10)
+    if ((investigator === 'Father Mateo' && !parallel) || (investigator === 'Roland Banks' && parallel)) return 5
+
+    return 0
+}
+
+function refreshDeckListTaboo(dispatch, getState) {
+    const { data: { cardData }, draft: { deckList } } = getState()
+
+    if (!cardData || !deckList || deckList.length === 0) return
+
+    const byCode = new Map(cardData.map(card => [card.code, card]))
+    let changed = false
+
+    const refreshed = deckList.map(item => {
+        const card = byCode.get(item.key)
+
+        if (!card || (card.tabooxp === item.tabooxp && card.tabooexceptional === item.tabooexceptional)) return item
+
+        changed = true
+        const taboo = { tabooxp: card.tabooxp, tabooexceptional: card.tabooexceptional, xp: item.xp, exceptional: item.exceptional }
+
+        return { ...item, tabooxp: card.tabooxp, tabooexceptional: card.tabooexceptional, xptaboo: costWithTaboo(taboo) - costBase(taboo),
+            xpcost: costWithTaboo(taboo) }
+    })
+
+    if (changed) dispatch(setDeckList(refreshed))
+}
+
 function startDraft(phase) {
     return function startDraftThunk(dispatch, getState) {
         dispatch(changePhase(phase))
@@ -556,6 +600,10 @@ function startDraft(phase) {
         var state = getState()
 
         dispatch(mergeTaboo(state.settings.selectedTaboo))
+
+        // the cards of a deck loaded from ArkhamDB were made before the taboo list was merged: they take its costs now (an upgrade pays the
+        // difference between the costs of the two versions with the taboo list)
+        refreshDeckListTaboo(dispatch, getState)
 
         // refresh
         state = getState()
@@ -565,8 +613,10 @@ function startDraft(phase) {
         dispatch(clearBuildXPList())
         
         if (isLevel0Build(state.draft.phase)) {
-            if ((state.settings.investigator === 'Father Mateo' && !state.settings.parallel) || (state.settings.investigator === 'Roland Banks' && state.settings.parallel)) {
-                dispatch(addToBuildXPList({ name: state.settings.investigator + (state.settings.parallel ? ' (Parallel)' : ''), value: 5 }))
+            const bonus = bonusExperience(state.settings.investigatorData, state.settings.investigator, state.settings.parallel)
+
+            if (bonus > 0) {
+                dispatch(addToBuildXPList({ name: state.settings.investigator + (state.settings.parallel ? ' (Parallel)' : ''), value: bonus }))
             }
         }
         else if (state.draft.phase === DraftPhases.UpgradePhase) {
@@ -583,8 +633,11 @@ function startDraft(phase) {
             dispatch(updateCurrentLevel0Name())
         }
 
-        // only do this the first time, otherwise things get doubled up
-        if (state.draft.deckModifiers.length < 1) dispatch(initDeckModifiers())
+        // only do this the first time, otherwise things get doubled up (an upgrade can start with the level 0 replacements: the discounts of
+        // the upgrade are made then too)
+        if (state.draft.deckModifiers.length < 1) {
+            dispatch(initDeckModifiers(isLevel0Upgrade(state.draft.phase) ? DraftPhases.UpgradePhase : undefined))
+        }
         dispatch(beginDraft())
         dispatch(fillDraft())
     }
@@ -684,10 +737,10 @@ export function updateDeckRequirements(dispatch, getState, phaseOverride) {
     })
 
     // translate requirements into level0Requirements array
-    const requirements = requirementOptions.filter( item => item.name.length > 0 && item.count < item.requirement ).map( item => {
+    const requirements = requirementOptions.filter( item => item.name.length > 0 && item.requirementCount < item.requirementTarget ).map( item => {
         return { name: item.name,
-            count: item.requirement,
-            drafted: item.count
+            count: item.requirementTarget,
+            drafted: item.requirementCount
         }
     })
 
@@ -701,28 +754,40 @@ export function updateDeckRequirements(dispatch, getState, phaseOverride) {
         return !item.name.includes('Requirement (')
     }).reduce((acc, a) => acc += a.count - a.drafted, 0)
 
+    // the level 0 cards that the deck takes anyway (Underworld Market's 10, Ancestral Knowledge's 5, the replacements) can be the cards a
+    // requirement asks for (the filter insists on them once the room left is all they need), so a requirement adds only the cards they can't cover
+    const otherLevel0Drafts = totalLevel0Drafts
+
+    // a requirement that is met no longer comes back from extraDeckRequirements: its cards still to draft are dropped
+    const activeRequirements = new Set(requirementOptions.map(item => item.name.includes('Class') ? 'Requirement (Class)' : 'Requirement (' + item.name + ')'))
+    state.draft.level0Adds.forEach(item => {
+        if (item.name.includes('Requirement (') && item.name !== 'Requirement (Deck size)' && !activeRequirements.has(item.name) && item.count > item.drafted) {
+            dispatch(changeLevel0(item.name, 0, true))
+        }
+    })
+
     for (let i = 0; i < requirementOptions.length; i++) {
         if (!requirementOptions[i].name.includes('Deck size')) {
-            const totalCount = requirementOptions[i].count
+            const totalCount = requirementOptions[i].requirementCount
 
             if (requirementOptions[i].name.includes('Class')) {
                 dispatch(changeLevel0('Requirement (Class)', requirementOptions[i].remaining, true))
                 totalLevel0Drafts += requirementOptions[i].remaining
             }
             else if (requirementOptions[i].name.length > 0) {
-                if (requirementOptions[i].requirement > totalCount) {
-                    dispatch(changeLevel0('Requirement (' + requirementOptions[i].name + ')', requirementOptions[i].requirement - totalCount, true))
-                    totalLevel0Drafts += requirementOptions[i].requirement - totalCount
-                }
+                const extra = Math.max(0, requirementOptions[i].requirementTarget - totalCount - otherLevel0Drafts)
+
+                dispatch(changeLevel0('Requirement (' + requirementOptions[i].name + ')', extra, true))
+                totalLevel0Drafts += extra
             }
         }
     }
 
     for (let i = 0; i < requirementOptions.length; i++) {
         if (requirementOptions[i].name.includes('Deck size')) {
-            const totalCount = requirementOptions[i].count + totalLevel0Drafts
-            if (requirementOptions[i].requirement > totalCount) {
-                dispatch(changeLevel0('Requirement (Deck size)', requirementOptions[i].requirement - totalCount, true))
+            const totalCount = requirementOptions[i].requirementCount + totalLevel0Drafts
+            if (requirementOptions[i].requirementTarget > totalCount) {
+                dispatch(changeLevel0('Requirement (Deck size)', requirementOptions[i].requirementTarget - totalCount, true))
             }
             else {
                 dispatch(changeLevel0('Requirement (Deck size)', 0, true))

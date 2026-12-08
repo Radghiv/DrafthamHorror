@@ -6,7 +6,7 @@ import dataReducer from './features/data/dataSlice'
 import collectionReducer, { COLLECTION_STORAGE_KEY } from './features/collection/collectionSlice'
 import { COLLECTION_CONFIRMED_KEY, BANNED_CARDS_KEY, refreshInvestigatorTaboo } from './features/settings/settingsSlice'
 import { saveJSON } from './storage'
-import { saveDraft, draftSettings, getStartSnapshot } from './features/draftState'
+import { saveDraft, savedDraftClears, draftSettings, getStartSnapshot } from './features/draftState'
 import { dropInvestigatorOutsideCollection } from './features/settings/investigatorActions'
 import phaseLabel from './data/PhaseLabel'
 import { t } from './i18n'
@@ -69,9 +69,11 @@ function autosaveDraft(state) {
     // the state (and start of the draft) that is saved are the ones that scheduled the save, so leaving the draft within the delay
     // (the logo) doesn't save the reset state
     const start = getStartSnapshot()
+    // (leaving a complete draft through the logo clears the save: one scheduled before that is dropped)
+    const clears = savedDraftClears()
 
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => saveDraft(state, describeDraft(state), start), 400)
+    saveTimer = setTimeout(() => saveDraft(state, describeDraft(state), start, clears), 400)
 }
 
 store.subscribe(() => {

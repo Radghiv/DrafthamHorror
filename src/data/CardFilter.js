@@ -1,4 +1,5 @@
-import { countList, countListInclusive, calculateModifiedCost } from '../draft/DrawDraft'
+import { countList, countListInclusive, calculateModifiedCost, isExceptional } from '../draft/DrawDraft'
+import { availableUpgrades } from '../draft/Modifiers'
 import ResearchLogs from './ResearchLogs'
 import DraftPhases, { isLevel0Build, isLevel0Upgrade, isUpgrade } from './DraftPhases'
 import { ownsCard, deckOptionsFor, COLLECTOR } from './Rewards'
@@ -71,6 +72,13 @@ import { ownsCard, deckOptionsFor, COLLECTOR } from './Rewards'
 // cost
 // xp
 
+// The cards whose deck limit is per version (subtitle), not per name: "Limit 1 Sacred Oath (Oath of Loyalty) per deck"
+const LIMIT_BY_SUBTITLE = ['Empower Self', 'Precious Memento', 'Sacred Oath']
+
+function isCovenant(card) {
+    return !!card.traits && /(^|\.\s*)Covenant\./.test(card.traits)
+}
+
 // block cards that say only when building deck
 function FilterCards(props) {
     const { cardData, investigatorData, parallel, secondaryClass, classChoices, traitChoice, mergedList, phase, filteredResearch, researchSelection, excludeNormalVersatile, deckSize, 
@@ -141,6 +149,11 @@ function FilterCards(props) {
     // for the cards that are legal only through an option with a limit ("up to 5 cards of another class"): the index of that option, so the
     // draft can deal them in proportion to the limit (cards legal without a limit have none)
     const limitCategories = new Map()
+    const upgradeOnlyCards = new Set()
+
+    // the codes of the cards that a pack of the collection reprints (the Revised Core Set): with one copy of the core set, those still come
+    // as two
+    const reprinted = new Set(cardData.filter(card => card.duplicate_of_code && ownsCard(card, collection)).map(card => card.duplicate_of_code))
 
     const filteredData = cardData.filter(card => {
         if (card.type_code === 'investigator') return false
@@ -163,7 +176,7 @@ function FilterCards(props) {
         let xp = 0
         if (card.xp) xp = card.xp
         if (card.tabooxp !== undefined) xp += card.tabooxp
-        if (card.exceptional || (card.tabooexceptional !== undefined && card.tabooexceptional)) xp *= 2
+        if (isExceptional(card)) xp *= 2
 
         if (xp < minLevel) return false
 
@@ -249,28 +262,45 @@ function FilterCards(props) {
         let rejected = false
         let limitedIndex = null
         let unlimitedLegal = false
+        // legal through an option that can take it as a new card (otherwise only as the upgrade of a card of the deck: its limited option is full)
+        let freelyLegal = false
 
         for (let i = 0; i < deckOptions.length; i++) {
             if (deckOptions[i].requirement) continue
 
             let option = deckOptions[i]
             let optionLegal = false
+            let full = false
+
+            // an option that only counts cards for a requirement (Parallel Lola's 6 cards of each class) doesn't make a card legal
+            if (option.ignore_match) continue
 
             if (testDeckOption(card, option)) {
-                optionLegal = true
-
+                // the options are read in order, as ArkhamDB does: a "not" only rejects the cards that no option before it took (Parallel Rex:
+                // no Fortune or Blessed cards, unless they are also Cursed)
                 if (deckOptions[i].not) {
 //console.log('Reject (Not): ' + card.name)
-                    rejected = true
+                    if (!legal) rejected = true
+
+                    continue
                 }
-                else if (deckOptions[i].limit) {
+
+                optionLegal = true
+
+                if (deckOptions[i].limit) {
 //                    if (!draftUseLimited) optionLegal = false
                     if (!useLimited) optionLegal = false
                     else {
-                        const inDeck = countDeckLimited(filteredDeck, deckOptions[i])
+                        const inDeck = countDeckLimited(filteredDeck, i)
                         if (inDeck >= deckOptions[i].limit) {
+                            // with the limit reached, a card can still upgrade one counted against it (it takes its place), but not come as a new copy
+                            if (filteredDeck.some(item => item.name === card.name && item.xp < card.xp && limitedOptionOf(item) === i)) {
+                                full = true
+                            }
+                            else {
 //console.log('Reject (Over limited limit): ' + card.name + ' (' + card.code + ')')
-                            optionLegal = false
+                                optionLegal = false
+                            }
                         }
                     }
                 }
@@ -278,6 +308,8 @@ function FilterCards(props) {
 
             if (optionLegal) {
                 legal = true
+
+                if (!full) freelyLegal = true
 
                 if (!deckOptions[i].not) {
                     if (deckOptions[i].limit) {
@@ -311,6 +343,9 @@ function FilterCards(props) {
         // Discipline doesn't have an entry to differentiate it as a sig card
         if (card.name === 'Discipline') return false
 
+        // "Limit 1 Covenant per deck": no other Covenant once the deck has one
+        if (isCovenant(card) && mergedList.some(item => isCovenant(item) && item.name !== card.name)) return false
+
         // can't add ally slot assets with On Your Own (permanent)
         if (onYourOwn && card.slot && card.slot.includes('Ally')) {
 //console.log('Reject (On Your Own): ' + card.name)
@@ -328,7 +363,8 @@ function FilterCards(props) {
 
         var quantity = card.quantity
 
-        if (card.pack_code === 'core' && collection['core2'] === 0 && quantity < deckLimit) deckLimit = quantity
+        // (a pack that is off is false, or 0 in a collection saved by an older version)
+        if (card.pack_code === 'core' && !collection['core2'] && !reprinted.has(card.code) && quantity < deckLimit) deckLimit = quantity
 
         let limited = false
         let upgradeable = false
@@ -346,7 +382,7 @@ function FilterCards(props) {
         // I think all copies by name should count here
         // Empower Self vs. Archive of Conduits, I think Archive style will be more common
         mergedList.forEach(item => {
-            if (item.name === card.name && !((card.name === 'Empower Self' || card.name === 'Precious Memento') && card.subname !== item.subname)) {
+            if (item.name === card.name && !(LIMIT_BY_SUBTITLE.includes(card.name) && card.subname !== item.subname)) {
                 countSum += item.count
                 if (item.xp < lowestXP) lowestXP = item.xp
             }
@@ -402,16 +438,26 @@ function FilterCards(props) {
 //            }
         }
 
-        const modifiedCost = calculateModifiedCost(card, phase, deckModifiers, mergedList, maxLevel, investigatorData.name, parallel)
+        // (a card that can only upgrade one of the deck is priced as an upgrade: a discount for new cards, Pelt Shipment, doesn't make it
+        // affordable, and with no upgrade the experience left pays for it doesn't come)
+        const upgradeOnly = legal && !freelyLegal
+        const costCard = upgradeOnly ? { ...card, upgradeOnly: true } : card
+
+        const modifiedCost = calculateModifiedCost(costCard, phase, deckModifiers, mergedList, maxLevel, investigatorData.name, parallel)
 
         if (modifiedCost > maxLevel) {
 //console.log('Reject (Cost): ' + card.name + '(' + card.code + ')')
             return false
         }
-        
+
+        if (upgradeOnly && availableUpgrades(costCard, mergedList, deckModifiers, maxLevel, false, investigatorData.name, parallel).modifier.options.length === 0) {
+            return false
+        }
+
 //        firstLoop = false
 //console.log('Accept: ' + card.name + ' (' + card.code + ')')
         limitCategories.set(card.code, unlimitedLegal ? null : limitedIndex)
+        if (upgradeOnly) upgradeOnlyCards.add(card.code)
 
         return true
     }).map(card => {    // return new items with only necessary fields so we can add to it
@@ -451,7 +497,9 @@ function FilterCards(props) {
             imagesrc: card.imagesrc,
             octgn_id: card.octgn_id,
             url: card.url,
-            limitCategory: limitCategories.get(card.code)
+            limitCategory: limitCategories.get(card.code),
+            // (it can only upgrade a card of the deck: its limited option is full)
+            upgradeOnly: upgradeOnlyCards.has(card.code) || undefined
         }
     })
 
@@ -464,7 +512,8 @@ function FilterCards(props) {
             let legal = false
 
             for (let i = 0; i < options.length; i++) {
-                if (options[i].limit) {
+                // (a "not" or an option that only counts cards doesn't make a card legal)
+                if (options[i].limit || options[i].not || options[i].ignore_match) {
                     continue;
                 }
 
@@ -481,12 +530,18 @@ function FilterCards(props) {
         return filteredDeck
     }
         
-    function countDeckLimited(list, option) {
+    // The limited option a card of the deck is counted against: the first one it matches, as ArkhamDB does (with Collector's option after Zoey's
+    // 5 cards of other classes, a Relic among those 5 doesn't fill Collector's too); -1 for none
+    function limitedOptionOf(item) {
+        return deckOptions.findIndex(option => option.limit && !option.not && !option.ignore_match && !option.requirement && testDeckOption(item, option))
+    }
+
+    function countDeckLimited(list, optionIndex) {
         let count = 0
 
         if (list) {
             list.forEach(item => {
-                if (testDeckOption(item, option)) {
+                if (limitedOptionOf(item) === optionIndex) {
                     count += item.count
                 }
             })
@@ -508,7 +563,11 @@ function FilterCards(props) {
 
         if (option.name === 'Trait Choice') {
             const selectedOptions = option.option_select.filter(item => item.name === traitChoice)
-            if (selectedOptions.length > 0) option = selectedOptions[0]
+
+            // (with no trait chosen the option takes no card: it has no filter of its own)
+            if (selectedOptions.length === 0) return false
+
+            option = selectedOptions[0]
         }
 
         if (option.name === 'Secondary Class') {
@@ -620,8 +679,9 @@ function FilterCards(props) {
                 }
             }
         }   
-        if (option.permanent) {
-            permanent = card.permanent
+        // (true: only permanent cards; false: only the others, Parallel Jenny's "non-permanent Talent cards")
+        if (option.permanent !== undefined && option.permanent !== null) {
+            permanent = !!card.permanent === !!option.permanent
         }
 
 //        console.log(faction + ' ' + level + ' ' + trait + ' ' + uses + ' ' + type + ' ' + factionChoice + ' ' + text + ' ' + tag + ' ' + permanent)
@@ -665,12 +725,14 @@ export function extraDeckRequirements(props) {
     // no restrictions will exist for empty decks)
     if (phase === DraftPhases.AllCards) return requirementOptions
 
-    if (investigatorData.name === 'Joe Diamond') {
+    // Joe Diamond's hunch deck: 11 Insight events, Unsolved Case (his signature, not counted here) and 10 more. Only the Joe whose card asks for it
+    // (the Joe of the 2026 core set has no hunch deck)
+    if (investigatorData.name === 'Joe Diamond' && /hunch deck/i.test(investigatorData.back_text || '')) {
         const joeRequiredCards = mergedList.filter(item => {
             const cardTraits = item.traits
 
-            if (cardTraits && cardTraits.search(new RegExp('insight', "i")) >= 0)
-                return true 
+            if (item.type_code === 'event' && cardTraits && cardTraits.search(new RegExp('insight', "i")) >= 0)
+                return true
 
             return false
         })
@@ -685,7 +747,8 @@ export function extraDeckRequirements(props) {
                 name: 'Insights',
                 requirementCount: joeCount,
                 requirementTarget: 10,
-                trait: ['insight']
+                trait: ['insight'],
+                type: ['event']
             })
         }
     }
@@ -768,13 +831,31 @@ export function extraDeckRequirements(props) {
         }
 //        faction: [classChoices[0]]
         // not a requirement, just an added regular - maybe it is a requirement
+        // Neutral cards of any level are open to 5U-21; cards of a class above level 0 only in the upgrades of a campaign, from the class with
+        // the most devoured cards (the class chosen), not with the experience of a new deck
         if (investigatorData.name === 'Subject 5U-21' && isUpgrade(phase)) {
             requirementOptions.push({
                 name: '',
-                faction: [classChoices['faction_1']]
-//                faction: ['rogue']
-                })  
+                faction: phase === DraftPhases.UpgradePhase ? ['neutral', classChoices['faction_1']] : ['neutral']
+                })
             }
+    }
+
+    // Underworld Market: the market deck is 10 Illicit cards of the deck (not the Market itself, which starts in play, nor other permanents). Like
+    // Joe's hunch deck, the draft only insists on Illicit cards once the room left in the deck is all they need; in the level 1+ phases of an
+    // upgrade a pick can replace a card instead of taking room, so there the requirement is only counted (for the level 0 cards that follow)
+    if (mergedList.some(item => item.name === 'Underworld Market')) {
+        // (the signature cards count, Smuggled Goods, Finn's Trusty .38…: only the room left goes by countList)
+        const illicitCount = mergedList.reduce((acc, item) => !item.permanent && item.traits && /\billicit\b/i.test(item.traits) ? acc + item.count : acc, 0)
+
+        if (illicitCount < 10 && deckSize - countList(mergedList) + illicitCount <= 10) {
+            requirementOptions.push({
+                name: 'Illicit',
+                requirementCount: illicitCount,
+                requirementTarget: 10,
+                ...(isUpgrade(phase) ? {} : { trait: ['illicit'] })
+            })
+        }
     }
 
     var skillCount = 10
@@ -890,8 +971,8 @@ export function filteredCount(props) {
         var cardLimit = card.deck_limit
         var quantity = card.quantity
 
-        if (collection[card.pack_code] === 1) {
-            if (card.pack_code === 'core' && collection['core2'] === 0 && quantity < cardLimit) cardLimit = quantity
+        if (collection[card.pack_code]) {
+            if (card.pack_code === 'core' && !collection['core2'] && quantity < cardLimit) cardLimit = quantity
         }
 
         count++
